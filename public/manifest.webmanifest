@@ -1,0 +1,16 @@
+{
+  "name": "Monches WhatsApp CRM",
+  "short_name": "Monches CRM",
+  "description": "Atendimento WhatsApp com IA NVIDIA, automações e CRM multiempresa.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080b0a",
+  "theme_color": "#080b0a",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

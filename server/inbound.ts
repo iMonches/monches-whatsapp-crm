@@ -1,0 +1,249 @@
+import { all, get, run } from './db.js';
+import { ApiError, emitOrg, jsonParse, normalize, nowIso, uid } from './lib.js';
+import { notify } from './auth.js';
+import { waEvents, type NormalizedInbound } from './wa-manager.js';
+import { previewFor, saveMediaBuffer, sendOutbound, emitConversationUpdate, mimeToType } from './outbound.js';
+import { runAutomations, assignConversation } from './automations.js';
+import { agentApiKey, generateReply, getAgent, parseList } from './ai.js';
+import { businessStatus } from './hours.js';
+
+const aiBusy = new Set<string>();
+const aiPending = new Map<string, string>();
+
+export function registerInboundListener() {
+  waEvents.on('inbound', (payload: { orgId: string; instanceId: string; data: NormalizedInbound }) => {
+    ingestInbound(payload.orgId, payload.instanceId, payload.data).catch((e) => console.error('[inbound]', e?.message || e));
+  });
+}
+
+export async function ingestInbound(orgId: string, instanceId: string, data: NormalizedInbound): Promise<string | null> {
+  const inst = get<any>('SELECT * FROM whatsapp_instances WHERE id = ? AND org_id = ?', instanceId, orgId);
+  if (!inst) return null;
+  if (!data.phone) return null;
+  if (data.wa_message_id && get('SELECT id FROM messages WHERE wa_instance_id = ? AND wa_message_id = ?', instanceId, data.wa_message_id)) return null;
+
+  const now = nowIso();
+  const tsIso = new Date(data.timestamp || Date.now()).toISOString();
+  if (data.timestamp && Date.now() - data.timestamp > 7 * 86400000) { /* mensagens antigas ainda são preservadas */ }
+
+  let contact = get<any>('SELECT * FROM contacts WHERE org_id = ? AND phone = ?', orgId, data.phone);
+  let newContact = false;
+  if (!contact) {
+    newContact = true;
+    const id = uid();
+    run(`INSERT INTO contacts (id, org_id, wa_instance_id, phone, name, push_name, avatar_url, tags, source, first_contact_at, last_contact_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'whatsapp', ?, ?, ?, ?)`,
+    id, orgId, instanceId, data.phone, data.from_me ? data.phone : (data.push_name || data.phone), data.push_name || null, data.avatar_url || null, tsIso, now, now, now);
+    contact = get<any>('SELECT * FROM contacts WHERE id = ?', id);
+    const pipeline = get<any>('SELECT id FROM pipelines WHERE org_id = ? ORDER BY is_default DESC, created_at LIMIT 1', orgId);
+    const stage = pipeline ? get<any>('SELECT id FROM pipeline_stages WHERE pipeline_id = ? ORDER BY position LIMIT 1', pipeline.id) : null;
+    if (pipeline && stage) {
+      run(`INSERT INTO opportunities (id, org_id, contact_id, pipeline_id, stage_id, title, value, status, owner_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 'open', NULL, ?, ?)`, uid(), orgId, id, pipeline.id, stage.id, `Oportunidade — ${data.from_me ? data.phone : (data.push_name || data.phone)}`, now, now);
+    }
+  } else {
+    const updates: string[] = []; const params: any[] = [];
+    if (data.push_name && !data.from_me) { updates.push('push_name = ?', 'name = COALESCE(NULLIF(name, phone), ?)'); params.push(data.push_name, data.push_name); }
+    if (data.avatar_url && !data.from_me) { updates.push('avatar_url = ?'); params.push(data.avatar_url); }
+    if (!data.from_me) { updates.push('last_contact_at = ?'); params.push(tsIso); }
+    if (updates.length) { params.push(now, contact.id); run(`UPDATE contacts SET ${updates.join(', ')}, updated_at = ? WHERE id = ?`, ...params); contact = get<any>('SELECT * FROM contacts WHERE id = ?', contact.id); }
+  }
+
+  let conv = get<any>("SELECT * FROM conversations WHERE org_id = ? AND contact_id = ? AND wa_instance_id = ? AND status != 'closed' ORDER BY updated_at DESC LIMIT 1", orgId, contact.id, instanceId);
+  if (!conv) {
+    const agent = get<any>('SELECT is_active, auto_reply_enabled FROM ai_agents WHERE org_id = ?', orgId);
+    const auto = inst.ai_enabled && agent?.is_active && agent?.auto_reply_enabled;
+    const cat = get<any>("SELECT id FROM conversation_categories WHERE org_id = ? AND name = 'Novos clientes'", orgId);
+    const cid = uid();
+    run(`INSERT INTO conversations (id, org_id, contact_id, wa_instance_id, status, mode, category_id, assigned_to, is_important, unread_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'open', ?, ?, NULL, 0, 0, ?, ?)`,
+    cid, orgId, contact.id, instanceId, auto ? 'ai' : 'human', cat?.id ?? null, now, now);
+    conv = get<any>('SELECT * FROM conversations WHERE id = ?', cid);
+  }
+
+  let mediaUrl: string | null = null; let mediaMime: string | null = null; let mediaName: string | null = null; let mediaSize: number | null = null;
+  if (data.media) {
+    const saved = saveMediaBuffer(orgId, data.media.buffer, data.media.mime, data.media.name);
+    mediaUrl = saved.url; mediaMime = saved.mime; mediaName = data.media.name; mediaSize = data.media.size;
+  }
+  const type = data.type || 'text';
+  const content = data.text || '';
+  const msgId = uid();
+  let replyToId: string | null = null;
+  if (data.reply_to_wa_id) {
+    const orig = get<any>('SELECT id FROM messages WHERE conversation_id = ? AND wa_message_id = ?', conv.id, data.reply_to_wa_id);
+    if (orig) replyToId = orig.id;
+  }
+  try {
+    run(`INSERT INTO messages (id, org_id, conversation_id, wa_instance_id, direction, type, content, media_url, media_mime, media_name, media_size, caption, reply_to_id, wa_message_id, status, sent_by_user, sent_by_ai, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', NULL, 0, ?)`,
+    msgId, orgId, conv.id, instanceId, data.from_me ? 'out' : 'in', type, content, mediaUrl, mediaMime, mediaName, mediaSize, data.caption || null, replyToId, data.wa_message_id, now);
+  } catch (e: any) {
+    if (String(e?.message || '').includes('UNIQUE')) return null;
+    throw e;
+  }
+  if (mediaUrl && mediaMime) {
+    run('INSERT INTO message_attachments (id, org_id, message_id, url, mime, name, size, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      uid(), orgId, msgId, mediaUrl, mediaMime, mediaName, mediaSize, type, now);
+  }
+  const preview = previewFor(type, content, data.caption);
+  if (data.from_me) {
+    const firstResponse = conv.first_response_seconds == null ? Math.max(0, Math.round((Date.now() - new Date(conv.created_at).getTime()) / 1000)) : conv.first_response_seconds;
+    run("UPDATE conversations SET last_message_at = ?, last_message_preview = ?, last_message_from = 'agent', first_response_seconds = COALESCE(first_response_seconds, ?), updated_at = ? WHERE id = ? AND org_id = ?",
+      now, preview, firstResponse, now, conv.id, orgId);
+  } else {
+    run("UPDATE conversations SET last_message_at = ?, last_message_preview = ?, last_message_from = 'contact', unread_count = unread_count + 1, updated_at = ? WHERE id = ? AND org_id = ?",
+      now, preview, now, conv.id, orgId);
+  }
+  const message = get<any>('SELECT * FROM messages WHERE id = ?', msgId);
+  emitOrg(orgId, 'message', { conversation_id: conv.id, message });
+  emitConversationUpdate(orgId, conv.id);
+
+  if (!data.from_me) {
+    if (newContact) {
+      notify(orgId, 'new_contact', 'Novo cliente', `${contact.name || contact.phone} iniciou uma conversa no WhatsApp.`, `/conversations?id=${conv.id}`);
+      emitOrg(orgId, 'contact_update', { contact_id: contact.id });
+    }
+    const fresh = get<any>('SELECT * FROM conversations WHERE id = ?', conv.id);
+    if (fresh?.mode === 'human' && fresh.status === 'open') {
+      notify(orgId, 'new_message', 'Nova mensagem', `${contact.name || contact.phone}: ${preview}`, `/conversations?id=${conv.id}`, fresh.assigned_to || null);
+    }
+    void runOrchestration(orgId, conv.id, content || preview).catch((e) => console.error('[orchestrator]', e?.message || e));
+  }
+  return conv.id;
+}
+
+async function recentOutOfHoursSent(orgId: string, conversationId: string, text: string): Promise<boolean> {
+  const last = all<any>('SELECT content FROM messages WHERE org_id = ? AND conversation_id = ? ORDER BY created_at DESC LIMIT 8', orgId, conversationId);
+  return last.some((m) => (m.content || '').trim() === text.trim());
+}
+
+async function sendOutOfHoursIfNeeded(orgId: string, conversationId: string): Promise<boolean> {
+  const status = businessStatus(orgId);
+  if (status.open) return false;
+  const row = get<any>("SELECT value FROM settings WHERE org_id = ? AND key = 'out_of_hours_message'", orgId);
+  const msg = row ? jsonParse<string>(row.value, '') : '';
+  if (!msg?.trim()) return false;
+  if (await recentOutOfHoursSent(orgId, conversationId, msg)) return false;
+  try {
+    await sendOutbound({ orgId, conversationId, type: 'text', content: msg, sentByAi: true, logFailure: true });
+    return true;
+  } catch (e: any) { console.error('[out-of-hours]', e?.message || e); return false; }
+}
+
+function notifyOnce(orgId: string, type: string, title: string, body: string, link: string) {
+  const recent = get("SELECT id FROM notifications WHERE org_id = ? AND type = ? AND title = ? AND created_at > ?", orgId, type, title, new Date(Date.now() - 10 * 60000).toISOString());
+  if (!recent) notify(orgId, type, title, body, link);
+}
+
+export async function performHandoff(orgId: string, conversationId: string, reason: string, opts: { notify?: boolean; runHumanTrigger?: boolean } = {}) {
+  const conv = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
+  if (!conv) return;
+  const contact = get<any>('SELECT * FROM contacts WHERE id = ?', conv.contact_id);
+  const now = nowIso();
+  assignConversation(orgId, conversationId, null, null, reason || 'Transferência para atendimento humano');
+  run('INSERT INTO internal_notes (id, org_id, conversation_id, author_id, content, created_at) VALUES (?, ?, ?, NULL, ?, ?)',
+    uid(), orgId, conversationId, `Transferência automática para atendimento humano. Motivo: ${reason || 'não informado'}.`, now);
+  if (opts.notify !== false) {
+    notify(orgId, 'transferred', 'Atendimento aguardando humano', `${contact?.name || contact?.phone || 'Cliente'}: ${reason || 'transferido para a fila humana'}`, `/conversations?id=${conversationId}`);
+  }
+  await sendOutOfHoursIfNeeded(orgId, conversationId);
+  emitConversationUpdate(orgId, conversationId);
+  if (opts.runHumanTrigger !== false) {
+    await runAutomations(orgId, 'human_requested', conversationId, reason || '').catch((e) => console.error('[automations]', e?.message || e));
+  }
+}
+
+async function handleAiUnavailable(orgId: string, conversationId: string) {
+  const now = nowIso();
+  run("UPDATE conversations SET mode = 'human', status = 'waiting', assigned_to = NULL, updated_at = ? WHERE id = ? AND org_id = ?", now, conversationId, orgId);
+  run('INSERT INTO internal_notes (id, org_id, conversation_id, author_id, content, created_at) VALUES (?, ?, ?, NULL, ?, ?)',
+    uid(), orgId, conversationId, 'Atendimento automático indisponível: a chave da API NVIDIA não está configurada ou o agente está inativo. A conversa aguarda um atendente humano.', now);
+  notifyOnce(orgId, 'integration_error', 'IA indisponível', 'Uma conversa chegou e não pôde ser respondida pela IA. Verifique a configuração da NVIDIA em Inteligência artificial.', '/ia');
+  await sendOutOfHoursIfNeeded(orgId, conversationId);
+  emitConversationUpdate(orgId, conversationId);
+}
+
+async function processAi(orgId: string, conversationId: string, incomingText: string) {
+  const conv = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
+  if (!conv || conv.status === 'closed' || conv.mode !== 'ai') return;
+  const inst = get<any>('SELECT * FROM whatsapp_instances WHERE id = ? AND org_id = ?', conv.wa_instance_id, orgId);
+  if (!inst || !inst.ai_enabled) return;
+  const agent = getAgent(orgId);
+  if (!agent.is_active || !agent.auto_reply_enabled) return;
+
+  const keywords = parseList(agent.handoff_keywords).map((k) => normalize(k)).filter(Boolean);
+  const wantsHuman = keywords.some((k) => normalize(incomingText || '').includes(k));
+  if (wantsHuman) {
+    await performHandoff(orgId, conversationId, 'Cliente pediu atendimento humano', {});
+    return;
+  }
+  if (!agentApiKey(agent)) {
+    await handleAiUnavailable(orgId, conversationId);
+    return;
+  }
+
+  const historyRows = all<any>('SELECT direction, type, content, caption FROM messages WHERE conversation_id = ? AND org_id = ? AND status != ? ORDER BY created_at DESC LIMIT 30', conversationId, orgId, 'failed').reverse();
+  const labels: Record<string, string> = { image: 'Imagem', video: 'Vídeo', audio: 'Áudio', document: 'Documento', sticker: 'Figurinha' };
+  const history = historyRows.map((m) => ({
+    role: (m.direction === 'in' ? 'user' : 'assistant') as 'user' | 'assistant',
+    content: m.type === 'text' ? (m.content || '') : `[${labels[m.type] || 'Mídia'}${m.caption ? ': ' + m.caption : ''}]`,
+  })).filter((m) => m.content.trim());
+
+  let result;
+  try {
+    result = await generateReply(orgId, history, 'live');
+  } catch (e: any) {
+    console.error('[ai] falha ao gerar resposta:', e?.message || e);
+    run('INSERT INTO internal_notes (id, org_id, conversation_id, author_id, content, created_at) VALUES (?, ?, ?, NULL, ?, ?)',
+      uid(), orgId, conversationId, `Falha na IA: ${String(e?.message || 'erro desconhecido').slice(0, 500)}`, nowIso());
+    notify(orgId, 'integration_error', 'Erro na integração com a NVIDIA', String(e?.message || 'Falha ao gerar resposta.').slice(0, 300), '/ia');
+    await performHandoff(orgId, conversationId, `Falha na IA: ${String(e?.message || 'erro').slice(0, 160)}`, { runHumanTrigger: false });
+    return;
+  }
+
+  const fresh = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
+  if (!fresh || fresh.mode !== 'ai' || fresh.status === 'closed') return;
+  if (result.summary || result.intent) {
+    const summary = [result.intent && `Intenção: ${result.intent}`, result.summary].filter(Boolean).join(' · ').slice(0, 900);
+    run('UPDATE conversations SET ai_summary = ?, updated_at = ? WHERE id = ? AND org_id = ?', summary, nowIso(), conversationId, orgId);
+  }
+  if (result.reply) {
+    try {
+      await sendOutbound({ orgId, conversationId, type: 'text', content: result.reply, sentByAi: true, logFailure: true });
+    } catch (e: any) {
+      notify(orgId, 'integration_error', 'Falha ao enviar resposta da IA', String(e?.message || 'Erro no envio pelo WhatsApp').slice(0, 300), '/whatsapp');
+      await performHandoff(orgId, conversationId, 'Falha ao enviar a resposta automática pelo WhatsApp', { runHumanTrigger: false });
+      return;
+    }
+  }
+  if (result.handoff) {
+    await performHandoff(orgId, conversationId, result.handoff_reason || 'A IA identificou necessidade de atendimento humano', { notify: true });
+  } else {
+    emitConversationUpdate(orgId, conversationId);
+  }
+}
+
+export async function runOrchestration(orgId: string, conversationId: string, incomingText: string) {
+  if (aiBusy.has(conversationId)) { aiPending.set(conversationId, incomingText); return; }
+  aiBusy.add(conversationId);
+  try {
+    await runAutomations(orgId, 'message_received', conversationId, incomingText).catch((e) => console.error('[automations]', e?.message || e));
+    await runAutomations(orgId, 'keyword', conversationId, incomingText).catch((e) => console.error('[automations]', e?.message || e));
+    const conv = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
+    if (conv && conv.mode === 'ai' && conv.status !== 'closed') await processAi(orgId, conversationId, incomingText);
+  } catch (e: any) {
+    console.error('[orchestrator]', e?.message || e);
+    notify(orgId, 'integration_error', 'Erro no atendimento automático', String(e?.message || 'Erro inesperado').slice(0, 300), '/conversations');
+  } finally {
+    aiBusy.delete(conversationId);
+    const pendingText = aiPending.get(conversationId);
+    if (pendingText !== undefined) {
+      aiPending.delete(conversationId);
+      const conv = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
+      if (conv && conv.mode === 'ai' && conv.status !== 'closed' && conv.last_message_from === 'contact') {
+        void runOrchestration(orgId, conversationId, pendingText);
+      }
+    }
+  }
+}
