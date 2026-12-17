@@ -329,7 +329,12 @@ export default function InboxPage() {
           )}
           {m.media_url && m.type === 'sticker' && <img src={m.media_url} alt="Figurinha" className="h-36 w-36 object-contain drop-shadow-lg" loading="lazy" />}
           {m.media_url && m.type === 'video' && <video controls preload="metadata" className="max-h-[340px] w-full max-w-[320px] rounded-xl bg-black" src={m.media_url} />}
-          {m.media_url && m.type === 'audio' && <audio controls preload="none" className="h-10 w-[240px] max-w-full sm:w-[280px]" src={m.media_url} />}
+          {m.media_url && m.type === 'audio' && (
+            <div>
+              <audio controls preload="metadata" className="h-10 w-[240px] max-w-full sm:w-[280px]" src={m.media_url} />
+              {m.transcript && <p className="mt-1.5 max-w-[280px] rounded-lg bg-black/20 px-2.5 py-2 text-[12px] leading-relaxed text-ink-200"><span className="mr-1 text-[10px] uppercase tracking-wider text-ink-400">Transcrição</span><br />{m.transcript}</p>}
+            </div>
+          )}
           {m.media_url && m.type === 'document' && (
             <a href={`${m.media_url}?download=1`} className="flex items-center gap-2.5 rounded-xl bg-black/20 p-2.5 transition hover:bg-black/30">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-brand-300"><FileText size={19} /></div>

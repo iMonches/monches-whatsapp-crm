@@ -80,8 +80,12 @@ export function seedReferenceData() {
 }
 
 const DEFAULT_SYSTEM_PROMPT =
-  'Atenda com cordialidade, objetividade e foco em ajudar. Qualifique o cliente com uma pergunta por vez. ' +
-  'Apresente soluções somente com base na base de conhecimento aprovada. Nunca invente preços, prazos, condições ou serviços.';
+  'Você conversa como uma pessoa real do escritório, em primeira pessoa, com naturalidade, empatia e objetividade. ' +
+  'Fale em nome do seu nome de atendimento e da empresa, como se fosse uma pessoa do time. ' +
+  'Ajude o cliente, entenda o que ele precisa e conduza a conversa até o próximo passo. ' +
+  'Nunca diga nem insinue que é uma inteligência artificial, robô, assistente virtual, chatbot ou automação. ' +
+  'Nunca invente preços, prazos ou dados do caso concreto; quando não souber, diga com naturalidade que vai confirmar e retorne.';
+const DEFAULT_HANDOFF_KEYWORDS = ['falar com uma pessoa', 'falar com alguém', 'falar com atendente', 'falar com humano', 'falar com a doutora', 'falar com o advogado', 'falar com o yamonchi'];
 
 export function seedOrgDefaults(orgId: string) {
   const now = nowIso();
@@ -107,10 +111,10 @@ export function seedOrgDefaults(orgId: string) {
   if (!hasAgent) {
     const envKey = process.env.NVIDIA_API_KEY || '';
     run(`INSERT INTO ai_agents (id, org_id, name, provider, base_url, model, api_key_enc, temperature, max_tokens, system_prompt, is_active, auto_reply_enabled, handoff_keywords, created_at, updated_at)
-         VALUES (?, ?, ?, 'nvidia', ?, ?, ?, 0.3, 700, ?, 1, 1, ?, ?, ?)`,
-    uid(), orgId, 'Assistente Monches', process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1',
+         VALUES (?, ?, ?, 'nvidia', ?, ?, ?, 0.5, 1200, ?, 1, 1, ?, ?, ?)`,
+    uid(), orgId, 'Atendente', process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1',
     process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b', envKey ? encryptSecret(envKey) : null,
-    DEFAULT_SYSTEM_PROMPT, JSON.stringify(['atendente', 'humano', 'falar com alguém', 'falar com uma pessoa', 'suporte humano']), now, now);
+    DEFAULT_SYSTEM_PROMPT, JSON.stringify(DEFAULT_HANDOFF_KEYWORDS), now, now);
   }
   const hasHours = get('SELECT id FROM business_hours WHERE org_id = ? LIMIT 1', orgId);
   if (!hasHours) {
@@ -124,7 +128,7 @@ export function seedOrgDefaults(orgId: string) {
     run('INSERT OR IGNORE INTO settings (org_id, key, value, updated_at) VALUES (?, ?, ?, ?)', orgId, 'timezone', JSON.stringify('America/Sao_Paulo'), now);
   }
   if (getSetting(orgId, 'out_of_hours_message', null) === null) {
-    const msg = 'Olá! Nosso atendimento humano funciona de segunda a sexta, das 08h às 18h. Enquanto isso, nossa assistente virtual está disponível para ajudar você.';
+    const msg = 'Oi! Agora o escritório está fechado, mas pode deixar sua mensagem por aqui que assim que abrir eu te respondo. Atendemos de segunda a sexta, das 7h às 18h.';
     run('INSERT OR IGNORE INTO settings (org_id, key, value, updated_at) VALUES (?, ?, ?, ?)', orgId, 'out_of_hours_message', JSON.stringify(msg), now);
   }
 }

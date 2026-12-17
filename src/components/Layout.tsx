@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3, Bell, Bot, Building2, CheckCheck, ChevronDown, GraduationCap, LayoutDashboard, LogOut, Menu, MessageSquareText,
+  BarChart3, Bell, Bot, Building2, CheckCheck, ChevronDown, GraduationCap, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquareText,
   Settings, Tags, UserCog, Users, Wifi, WifiOff, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,6 +33,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     { to: '/', label: 'Visão geral', icon: LayoutDashboard, perm: 'conversations.view' },
     { to: '/whatsapp', label: 'WhatsApp', icon: Wifi, perm: 'whatsapp.manage' },
     { to: '/conversations', label: 'Conversas', icon: MessageSquareText, perm: 'conversations.view' },
+    { to: '/disparos', label: 'Disparos', icon: Megaphone, perm: 'conversations.reply' },
   ] },
   { title: 'Inteligência', items: [
     { to: '/ia', label: 'Inteligência artificial', icon: Bot, perm: 'ai.manage' },

@@ -165,7 +165,7 @@ async function normalizeBaileysMessage(sock: any, msg: WAMessage): Promise<Norma
     try {
       const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
       if (!buffer || buffer.length > MAX_MEDIA_BYTES) return null;
-      const mime = node?.mimetype || defaultMime;
+      const mime = String(node?.mimetype || defaultMime).split(';')[0].trim().toLowerCase();
       const size = buffer.length;
       return { buffer, mime, name: node?.fileName || `${kind}-${(key.id || 'media').slice(0, 12)}${safeExt(mime, node?.fileName)}`, size };
     } catch (e: any) {

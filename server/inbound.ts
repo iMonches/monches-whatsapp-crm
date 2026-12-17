@@ -4,7 +4,7 @@ import { notify } from './auth.js';
 import { waEvents, type NormalizedInbound } from './wa-manager.js';
 import { previewFor, saveMediaBuffer, sendOutbound, emitConversationUpdate, mimeToType } from './outbound.js';
 import { runAutomations, assignConversation } from './automations.js';
-import { agentApiKey, generateReply, getAgent, parseList } from './ai.js';
+import { agentApiKey, analyzeVideo, generateReply, getAgent, imageDataUrl, parseList, transcribeAudio } from './ai.js';
 import { businessStatus } from './hours.js';
 
 const aiBusy = new Set<string>();
@@ -68,6 +68,18 @@ export async function ingestInbound(orgId: string, instanceId: string, data: Nor
   }
   const type = data.type || 'text';
   const content = data.text || '';
+  // Entende áudio e vídeo recebidos antes de salvar: a transcrição/descrição fica junto da mensagem e alimenta a IA.
+  let transcript: string | null = null;
+  if (!data.from_me && data.media && (type === 'audio' || type === 'video')) {
+    try {
+      const agentRow = get<any>('SELECT * FROM ai_agents WHERE org_id = ?', orgId);
+      if (agentRow) {
+        transcript = type === 'audio'
+          ? (await transcribeAudio(agentRow, data.media.buffer, data.media.mime) || null)
+          : (await analyzeVideo(agentRow, data.media.buffer, data.media.mime) || null);
+      }
+    } catch (e: any) { console.error('[mídia] falha ao entender', type, ':', e?.message || e); }
+  }
   const msgId = uid();
   let replyToId: string | null = null;
   if (data.reply_to_wa_id) {
@@ -75,9 +87,9 @@ export async function ingestInbound(orgId: string, instanceId: string, data: Nor
     if (orig) replyToId = orig.id;
   }
   try {
-    run(`INSERT INTO messages (id, org_id, conversation_id, wa_instance_id, direction, type, content, media_url, media_mime, media_name, media_size, caption, reply_to_id, wa_message_id, status, sent_by_user, sent_by_ai, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', NULL, 0, ?)`,
-    msgId, orgId, conv.id, instanceId, data.from_me ? 'out' : 'in', type, content, mediaUrl, mediaMime, mediaName, mediaSize, data.caption || null, replyToId, data.wa_message_id, now);
+    run(`INSERT INTO messages (id, org_id, conversation_id, wa_instance_id, direction, type, content, media_url, media_mime, media_name, media_size, caption, reply_to_id, wa_message_id, status, sent_by_user, sent_by_ai, created_at, transcript)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', NULL, 0, ?, ?)`,
+    msgId, orgId, conv.id, instanceId, data.from_me ? 'out' : 'in', type, content, mediaUrl, mediaMime, mediaName, mediaSize, data.caption || null, replyToId, data.wa_message_id, now, transcript);
   } catch (e: any) {
     if (String(e?.message || '').includes('UNIQUE')) return null;
     throw e;
@@ -108,7 +120,7 @@ export async function ingestInbound(orgId: string, instanceId: string, data: Nor
     if (fresh?.mode === 'human' && fresh.status === 'open') {
       notify(orgId, 'new_message', 'Nova mensagem', `${contact.name || contact.phone}: ${preview}`, `/conversations?id=${conv.id}`, fresh.assigned_to || null);
     }
-    void runOrchestration(orgId, conv.id, content || preview).catch((e) => console.error('[orchestrator]', e?.message || e));
+    void runOrchestration(orgId, conv.id, content || data.caption || transcript || preview).catch((e) => console.error('[orchestrator]', e?.message || e));
   }
   return conv.id;
 }
@@ -183,12 +195,46 @@ async function processAi(orgId: string, conversationId: string, incomingText: st
     return;
   }
 
-  const historyRows = all<any>('SELECT direction, type, content, caption FROM messages WHERE conversation_id = ? AND org_id = ? AND status != ? ORDER BY created_at DESC LIMIT 30', conversationId, orgId, 'failed').reverse();
-  const labels: Record<string, string> = { image: 'Imagem', video: 'Vídeo', audio: 'Áudio', document: 'Documento', sticker: 'Figurinha' };
-  const history = historyRows.map((m) => ({
-    role: (m.direction === 'in' ? 'user' : 'assistant') as 'user' | 'assistant',
-    content: m.type === 'text' ? (m.content || '') : `[${labels[m.type] || 'Mídia'}${m.caption ? ': ' + m.caption : ''}]`,
-  })).filter((m) => m.content.trim());
+  const historyRows = all<any>('SELECT direction, type, content, caption, media_url, media_mime, media_name, transcript FROM messages WHERE conversation_id = ? AND org_id = ? AND status != ? ORDER BY created_at DESC, rowid DESC LIMIT 30', conversationId, orgId, 'failed').reverse();
+  let imageBudget = 4;
+  const history: { role: 'user' | 'assistant'; content: any }[] = [];
+  for (const m of historyRows) {
+    const role: 'user' | 'assistant' = m.direction === 'in' ? 'user' : 'assistant';
+    if (m.type === 'text') {
+      const text = (m.content || '').trim();
+      if (text) history.push({ role, content: text });
+      continue;
+    }
+    if (m.type === 'audio') {
+      const t = (m.transcript || '').trim();
+      history.push({ role, content: role === 'user' ? (t ? `[Áudio do cliente transcrito: "${t}"]` : '[Áudio recebido do cliente, mas não foi possível ouvir. Responda com naturalidade pedindo para ele escrever ou reenviar o áudio, sem mencionar IA.]') : '[Áudio enviado]' });
+      continue;
+    }
+    if (m.type === 'image' || m.type === 'sticker') {
+      const caption = (m.caption || '').trim();
+      if (role === 'user' && m.media_url && imageBudget > 0) {
+        const img = imageDataUrl(orgId, m.media_url);
+        if (img) {
+          imageBudget -= 1;
+          const label = m.type === 'sticker' ? '[Figurinha enviada pelo cliente]' : `[Imagem enviada pelo cliente${caption ? ': ' + caption : ''}]`;
+          history.push({ role, content: [{ type: 'text', text: label }, { type: 'image_url', image_url: { url: img.url } }] });
+          continue;
+        }
+      }
+      history.push({ role, content: `[${m.type === 'sticker' ? 'Figurinha' : 'Imagem'}${caption ? ': ' + caption : ''}]` });
+      continue;
+    }
+    if (m.type === 'video') {
+      const desc = (m.transcript || '').trim();
+      if (role === 'user' && !desc) {
+        history.push({ role, content: `[Vídeo recebido do cliente, mas não foi possível abrir o vídeo. Responda com naturalidade dizendo que não conseguiu ver direito e pergunte o que ele mostra, sem mencionar IA.${m.caption ? ' Legenda: ' + m.caption : ''}]` });
+      } else {
+        history.push({ role, content: `[Vídeo ${role === 'user' ? 'recebido' : 'enviado'}${desc ? ' — conteúdo: ' + desc : ''}${m.caption ? ': ' + m.caption : ''}]` });
+      }
+      continue;
+    }
+    history.push({ role, content: `[Documento${m.media_name ? ': ' + m.media_name : ''}${m.caption ? ' — ' + m.caption : ''}]` });
+  }
 
   let result;
   try {

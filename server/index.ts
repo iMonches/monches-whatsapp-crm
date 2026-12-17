@@ -19,6 +19,7 @@ import statsRoutes from './routes/stats.js';
 import crmRoutes from './routes/crm.js';
 import adminRoutes from './routes/admin.js';
 import automationRoutes from './routes/automations.js';
+import campaignRoutes from './routes/campaigns.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -71,6 +72,7 @@ app.use('/api/conversations', conversationRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/automations', automationRoutes);
+app.use('/api/campaigns', campaignRoutes);
 app.use('/api', statsRoutes);
 app.use('/api', crmRoutes);
 app.use('/api', adminRoutes);
@@ -124,9 +126,30 @@ app.get('/api/files/:orgId/:filename', requireAuth, (req: Request, res: Response
     const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
     const download = req.query.download === '1';
     res.setHeader('Content-Type', media.mime);
-    res.setHeader('Content-Length', String(media.buffer.length));
     res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename="${safeName}"`);
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Accept-Ranges', 'bytes');
+    // Suporte a Range: necessário para tocar áudio e vídeo com busca no navegador.
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      let start = m && m[1] ? Number(m[1]) : 0;
+      let end = m && m[2] ? Number(m[2]) : media.buffer.length - 1;
+      if (!m) { start = 0; end = media.buffer.length - 1; }
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= media.buffer.length) {
+        res.status(416).setHeader('Content-Range', `bytes */${media.buffer.length}`);
+        res.end();
+        return;
+      }
+      end = Math.min(end, media.buffer.length - 1);
+      const chunk = media.buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${media.buffer.length}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      res.end(chunk);
+      return;
+    }
+    res.setHeader('Content-Length', String(media.buffer.length));
     res.end(media.buffer);
   } catch (e) { next(e); }
 });

@@ -18,6 +18,7 @@ import AutomationsPage from './pages/Automations';
 import ReportsPage from './pages/Reports';
 import SettingsPage from './pages/Settings';
 import CompaniesPage from './pages/Companies';
+import CampaignsPage from './pages/Campaigns';
 
 function FullScreenLoader() {
   return <div className="auth-bg flex min-h-dvh flex-col items-center justify-center gap-5"><Logo /><div className="flex items-center gap-2 text-xs text-ink-400"><Spinner className="h-4 w-4" /> Carregando seu ambiente...</div></div>;
@@ -85,6 +86,7 @@ export default function App() {
         <Route index element={<Guard perm="conversations.view"><Dashboard /></Guard>} />
         <Route path="whatsapp" element={<Guard perm="whatsapp.manage"><WhatsAppPage /></Guard>} />
         <Route path="conversations" element={<Guard perm="conversations.view"><InboxPage /></Guard>} />
+        <Route path="disparos" element={<Guard perm="conversations.reply"><CampaignsPage /></Guard>} />
         <Route path="ia" element={<Guard perm="ai.manage"><AIPage /></Guard>} />
         <Route path="treinamento" element={<Guard perm="ai.train"><TrainingPage /></Guard>} />
         <Route path="contatos" element={<Guard perm="contacts.view"><ContactsPage /></Guard>} />

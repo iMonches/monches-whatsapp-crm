@@ -224,4 +224,23 @@ export function initSchema() {
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_members_user ON organization_members(user_id);
   `);
+  /* Migrações incrementais em bancos já existentes */
+  try { db.exec('ALTER TABLE messages ADD COLUMN transcript TEXT'); } catch { /* coluna já existe */ }
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS campaigns (
+    id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    instance_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', message_mode TEXT NOT NULL DEFAULT 'ai',
+    template TEXT, instructions TEXT, fallback_template TEXT, attachments TEXT NOT NULL DEFAULT '[]', link_text TEXT,
+    delay_min INTEGER NOT NULL DEFAULT 10, delay_max INTEGER NOT NULL DEFAULT 25,
+    total INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS campaign_targets (
+    id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, phone TEXT NOT NULL, name TEXT,
+    status TEXT NOT NULL DEFAULT 'pending', message TEXT, error TEXT, conversation_id TEXT, sent_at TEXT,
+    created_at TEXT NOT NULL, UNIQUE(campaign_id, phone)
+  );
+  CREATE INDEX IF NOT EXISTS idx_campaign_targets ON campaign_targets(campaign_id, status);
+  `);
 }
