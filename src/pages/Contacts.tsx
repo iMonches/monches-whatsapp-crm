@@ -15,13 +15,13 @@ import { cn, formatCurrency, formatDate, formatDateTime, formatPhone, relativeTi
 function ContactDetail({ detail, stages, canManage, onClose, onChanged }: { detail: any; stages: any[]; canManage: boolean; onClose: () => void; onChanged: () => Promise<void> }) {
   const toast = useToast(); const navigate = useNavigate();
   const c = detail.contact;
-  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', tags: '', notes: '', assigned_to: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', cpf: '', process_number: '', tags: '', notes: '', assigned_to: '' });
   const [saving, setSaving] = useState(false); const [note, setNote] = useState(''); const [savingNote, setSavingNote] = useState(false);
   const [opp, setOpp] = useState({ title: '', value: '', stage_id: '', owner_id: '', notes: '' }); const [savingOpp, setSavingOpp] = useState(false); const [oppError, setOppError] = useState('');
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setForm({ name: c.name || '', phone: c.phone || '', email: c.email || '', company: c.company || '', tags: (c.tags || []).join(', '), notes: c.notes || '', assigned_to: c.assigned_to || '' });
+    setForm({ name: c.name || '', phone: c.phone || '', email: c.email || '', company: c.company || '', cpf: c.cpf || '', process_number: c.process_number || '', tags: (c.tags || []).join(', '), notes: c.notes || '', assigned_to: c.assigned_to || '' });
     setOpp({ title: `Oportunidade — ${c.name || c.phone}`, value: '', stage_id: stages[0]?.id || '', owner_id: c.assigned_to || '', notes: '' });
     setNote(''); setOppError('');
   }, [c.id, c.updated_at, stages[0]?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -30,7 +30,7 @@ function ContactDetail({ detail, stages, canManage, onClose, onChanged }: { deta
     if (form.name.trim().length < 2) { toast.error('Informe o nome do contato.'); return; }
     setSaving(true);
     try {
-      await api(`/api/contacts/${c.id}`, { method: 'PATCH', json: { name: form.name.trim(), phone: form.phone, email: form.email, company: form.company, tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean), notes: form.notes, assigned_to: form.assigned_to || null } });
+      await api(`/api/contacts/${c.id}`, { method: 'PATCH', json: { name: form.name.trim(), phone: form.phone, email: form.email, company: form.company, cpf: form.cpf, process_number: form.process_number, tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean), notes: form.notes, assigned_to: form.assigned_to || null } });
       toast.success('Dados do contato atualizados.'); await onChanged();
     } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
   };
@@ -67,6 +67,8 @@ function ContactDetail({ detail, stages, canManage, onClose, onChanged }: { deta
             <Field label="Telefone (DDI + DDD + número)"><Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} disabled={!canManage} /></Field>
             <Field label="E-mail"><Input value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} disabled={!canManage} placeholder="cliente@empresa.com" /></Field>
             <Field label="Empresa"><Input value={form.company} onChange={(e) => setForm((f) => ({ ...f, company: e.target.value }))} disabled={!canManage} /></Field>
+            <Field label="CPF"><Input value={form.cpf} onChange={(e) => setForm((f) => ({ ...f, cpf: e.target.value }))} disabled={!canManage} placeholder="000.000.000-00" /></Field>
+            <Field label="Nº do processo"><Input value={form.process_number} onChange={(e) => setForm((f) => ({ ...f, process_number: e.target.value }))} disabled={!canManage} /></Field>
             <Field label="Etiquetas" hint="Separe por vírgula." className="sm:col-span-2"><Input value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} disabled={!canManage} placeholder="vip, interessado, pós-venda" /></Field>
             <Field label="Responsável" className="sm:col-span-2"><Select value={form.assigned_to} onChange={(e) => setForm((f) => ({ ...f, assigned_to: e.target.value }))} disabled={!canManage}><option value="">Sem responsável</option>{detail.operators.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
             <Field label="Observações do cadastro" className="sm:col-span-2"><Textarea rows={3} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} disabled={!canManage} /></Field>

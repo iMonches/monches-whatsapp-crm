@@ -108,6 +108,8 @@ function validateContactInput(b: any, partial = false) {
   if (!partial || 'phone' in b) { out.phone = onlyDigits(asString(b.phone)); if (out.phone.length < 8 || out.phone.length > 15) throw new ApiError(400, 'Informe um telefone válido com DDI e DDD (somente números).'); }
   if ('email' in b) { out.email = asString(b.email).trim().toLowerCase().slice(0, 160) || null; if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) throw new ApiError(400, 'E-mail inválido.'); }
   if ('company' in b) out.company = asString(b.company).trim().slice(0, 120) || null;
+  if ('cpf' in b) { const digits = onlyDigits(asString(b.cpf)); out.cpf = digits.length === 11 ? `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}` : null; }
+  if ('process_number' in b) out.process_number = asString(b.process_number).trim().slice(0, 40) || null;
   if ('notes' in b) out.notes = asString(b.notes).trim().slice(0, 4000) || null;
   if ('assigned_to' in b) out.assigned_to = asString(b.assigned_to) || null;
   if ('tags' in b) {

@@ -247,6 +247,8 @@ export function initSchema() {
   `);
   /* Migrações incrementais em bancos já existentes */
   try { db.exec('ALTER TABLE messages ADD COLUMN transcript TEXT'); } catch { /* coluna já existe */ }
+  try { db.exec('ALTER TABLE contacts ADD COLUMN cpf TEXT'); } catch { /* coluna já existe */ }
+  try { db.exec('ALTER TABLE contacts ADD COLUMN process_number TEXT'); } catch { /* coluna já existe */ }
   db.exec(`
   CREATE TABLE IF NOT EXISTS campaigns (
     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, name TEXT NOT NULL,

@@ -4,7 +4,7 @@ import { notify } from './auth.js';
 import { waEvents, type NormalizedInbound } from './wa-manager.js';
 import { previewFor, saveMediaBuffer, sendOutbound, emitConversationUpdate, mimeToType } from './outbound.js';
 import { runAutomations, assignConversation } from './automations.js';
-import { agentApiKey, analyzeVideo, generateReply, getAgent, imageDataUrl, parseList, transcribeAudio } from './ai.js';
+import { agentApiKey, analyzeVideo, generateReply, getAgent, imageDataUrl, parseList, transcribeAudio, type ContactUpdates } from './ai.js';
 import { businessStatus } from './hours.js';
 
 const aiBusy = new Set<string>();
@@ -176,6 +176,77 @@ async function handleAiUnavailable(orgId: string, conversationId: string) {
   emitConversationUpdate(orgId, conversationId);
 }
 
+function fmtBrDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+/** Monta o contexto do cliente (novo x antigo, dados salvos, histórico) para a IA saber como falar. */
+export function buildClientContext(orgId: string, conv: any, contact: any): string {
+  if (!contact) return '';
+  const priorRows = all<any>(`SELECT id, status, ai_summary, last_message_preview, created_at, last_message_at
+    FROM conversations WHERE org_id = ? AND contact_id = ? AND id != ? ORDER BY COALESCE(last_message_at, created_at) DESC LIMIT 5`, orgId, contact.id, conv.id);
+  const totalPrior = priorRows.length;
+  const firstPrior = get<any>('SELECT created_at FROM conversations WHERE org_id = ? AND contact_id = ? AND id != ? ORDER BY created_at ASC LIMIT 1', orgId, contact.id, conv.id);
+  const isReturning = totalPrior > 0;
+  const rawName = (contact.name || '').trim();
+  const placeholderName = !rawName || rawName === contact.phone || /^[.\-_*\s]+$/.test(rawName);
+  const pushName = (contact.push_name || '').trim();
+  const pushLabel = pushName && !/^[.\-_*\s]+$/.test(pushName) && pushName !== contact.phone ? pushName : 'não identificado (sem nome no WhatsApp)';
+  const tags = (() => { try { const t = JSON.parse(contact.tags || '[]'); return Array.isArray(t) && t.length ? t.join(', ') : 'nenhuma'; } catch { return 'nenhuma'; } })();
+  const lines: string[] = [];
+  lines.push(`TIPO DE CLIENTE: ${isReturning
+    ? `CLIENTE ANTIGO — já falou com o escritório antes (${totalPrior} conversa${totalPrior > 1 ? 's' : ''} anterior${totalPrior > 1 ? 'es' : ''}, primeira em ${fmtBrDate(firstPrior?.created_at || contact.first_contact_at || contact.created_at)}).`
+    : 'CLIENTE NOVO — esta é a primeira conversa deste contato com o escritório.'}`);
+  lines.push(`Nome no WhatsApp: ${pushLabel}. Nome salvo no CRM: ${placeholderName ? 'ainda não temos o nome completo (pergunte naturalmente se precisar)' : rawName}.`);
+  lines.push(`Dados já salvos no CRM: nome completo: ${placeholderName ? 'não informado' : rawName}; CPF: ${contact.cpf || 'não informado'}; e-mail: ${contact.email || 'não informado'}; nº do processo: ${contact.process_number || 'não informado'}; empresa: ${contact.company || 'não informada'}; tags: ${tags}; observações: ${contact.notes || 'nenhuma'}.`);
+  const opps = all<any>(`SELECT o.title, o.status, s.name AS stage_name FROM opportunities o LEFT JOIN pipeline_stages s ON s.id = o.stage_id
+    WHERE o.contact_id = ? AND o.org_id = ? ORDER BY o.updated_at DESC LIMIT 3`, contact.id, orgId);
+  if (opps.length) lines.push(`Oportunidades no Kanban: ${opps.map((o) => `${o.title} (${o.stage_name || 'sem etapa'}${o.status === 'won' ? ', ganha' : o.status === 'lost' ? ', perdida' : ''})`).join('; ')}.`);
+  if (isReturning) {
+    const hist = priorRows.map((r, i) => {
+      const when = fmtBrDate(r.last_message_at || r.created_at);
+      const status = r.status === 'closed' ? 'finalizada' : r.status === 'waiting' ? 'aguardando' : 'em andamento';
+      const resumo = (r.ai_summary || r.last_message_preview || 'sem resumo').toString().replace(/\s+/g, ' ').slice(0, 220);
+      return `${i + 1}) ${when} — ${status}: ${resumo}`;
+    }).join(' | ');
+    lines.push(`Conversas anteriores: ${hist}.`);
+  }
+  lines.push('Use essas informações para saber como falar (cliente novo x antigo), não repetir perguntas já respondidas e dar continuidade ao atendimento. Se o cliente antigo voltar com um assunto novo, atenda o novo assunto sem confundir com o anterior.');
+  return lines.join('\n');
+}
+
+/** Salva no contato os dados que o próprio cliente informou no WhatsApp (nome, CPF, e-mail, processo, observações). */
+function applyContactUpdates(orgId: string, conversationId: string, contactId: string, up: ContactUpdates) {
+  const contact = get<any>('SELECT * FROM contacts WHERE id = ? AND org_id = ?', contactId, orgId);
+  if (!contact) return;
+  const now = nowIso();
+  const sets: string[] = []; const params: any[] = []; const changed: string[] = [];
+  const currentName = (contact.name || '').trim();
+  const placeholder = !currentName || currentName === contact.phone || /^[.\-_*\s]+$/.test(currentName);
+  let newName = '';
+  if (up.full_name && up.full_name.toLowerCase() !== currentName.toLowerCase() && (placeholder || up.full_name.includes(' '))) {
+    sets.push('name = ?'); params.push(up.full_name); changed.push(`nome: ${up.full_name}`); newName = up.full_name;
+  }
+  if (up.cpf && up.cpf !== (contact.cpf || '')) { sets.push('cpf = ?'); params.push(up.cpf); changed.push(`CPF: ${up.cpf}`); }
+  if (up.email && up.email !== (contact.email || '')) { sets.push('email = ?'); params.push(up.email); changed.push(`e-mail: ${up.email}`); }
+  if (up.process_number && up.process_number !== (contact.process_number || '')) { sets.push('process_number = ?'); params.push(up.process_number); changed.push(`nº do processo: ${up.process_number}`); }
+  if (up.case_notes) {
+    const notes = (contact.notes || '').trim();
+    if (!notes.toLowerCase().includes(up.case_notes.toLowerCase())) {
+      sets.push('notes = ?'); params.push((notes ? `${notes}\n${up.case_notes}` : up.case_notes).slice(0, 4000)); changed.push(`observação: ${up.case_notes}`);
+    }
+  }
+  if (!sets.length) return;
+  run(`UPDATE contacts SET ${sets.join(', ')}, updated_at = ? WHERE id = ? AND org_id = ?`, ...params, now, contactId, orgId);
+  if (newName) run('UPDATE opportunities SET title = ?, updated_at = ? WHERE contact_id = ? AND org_id = ? AND title LIKE ?', `Oportunidade — ${newName}`, now, contactId, orgId, 'Oportunidade — %');
+  emitOrg(orgId, 'contact_update', { contact_id: contactId });
+  run('INSERT INTO internal_notes (id, org_id, conversation_id, contact_id, author_id, content, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+    uid(), orgId, conversationId, contactId, `Dados do cliente atualizados pelo atendimento: ${changed.join('; ')}.`, now);
+}
+
 async function processAi(orgId: string, conversationId: string, incomingText: string) {
   const conv = get<any>('SELECT * FROM conversations WHERE id = ? AND org_id = ?', conversationId, orgId);
   if (!conv || conv.status === 'closed' || conv.mode !== 'ai') return;
@@ -236,9 +307,11 @@ async function processAi(orgId: string, conversationId: string, incomingText: st
     history.push({ role, content: `[Documento${m.media_name ? ': ' + m.media_name : ''}${m.caption ? ' — ' + m.caption : ''}]` });
   }
 
+  const contactRow = get<any>('SELECT * FROM contacts WHERE id = ? AND org_id = ?', conv.contact_id, orgId);
+  const clientContext = buildClientContext(orgId, conv, contactRow);
   let result;
   try {
-    result = await generateReply(orgId, history, 'live');
+    result = await generateReply(orgId, history, 'live', clientContext);
   } catch (e: any) {
     console.error('[ai] falha ao gerar resposta:', e?.message || e);
     run('INSERT INTO internal_notes (id, org_id, conversation_id, author_id, content, created_at) VALUES (?, ?, ?, NULL, ?, ?)',
@@ -254,6 +327,7 @@ async function processAi(orgId: string, conversationId: string, incomingText: st
     const summary = [result.intent && `Intenção: ${result.intent}`, result.summary].filter(Boolean).join(' · ').slice(0, 900);
     run('UPDATE conversations SET ai_summary = ?, updated_at = ? WHERE id = ? AND org_id = ?', summary, nowIso(), conversationId, orgId);
   }
+  if (result.contact_updates) applyContactUpdates(orgId, conversationId, conv.contact_id, result.contact_updates);
   if (result.reply) {
     try {
       await sendOutbound({ orgId, conversationId, type: 'text', content: result.reply, sentByAi: true, logFailure: true });

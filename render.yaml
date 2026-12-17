@@ -28,6 +28,12 @@ services:
         value: https://integrate.api.nvidia.com/v1
       - key: NVIDIA_MODEL
         value: nvidia/nemotron-3.5-super-vl-120b-a12b
+      - key: OFFICE_PRESET
+        value: paula
+      - key: PRESET_ORG_SLUG
+        value: monches
+      - key: OFFICE_AGENT_NAME
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
