@@ -2,7 +2,7 @@ import { all, get } from './db.js';
 import { ApiError, decryptSecret, normalize } from './lib.js';
 import { businessStatus, describeHours } from './hours.js';
 import { isLegalQuery, searchContext } from './web.js';
-import { readUploadedMedia } from './outbound.js';
+import { ensureUploadedMedia } from './outbound.js';
 
 export interface AgentRow {
   id: string; org_id: string; name: string; provider: string; base_url: string; model: string; api_key_enc: string | null;
@@ -317,9 +317,9 @@ export async function generateReply(
 }
 
 /** Monta a mensagem de imagem para o modelo (data URL) a partir do arquivo salvo. */
-export function imageDataUrl(orgId: string, mediaUrl: string, maxBytes = 5 * 1024 * 1024): { url: string; mime: string } | null {
+export async function imageDataUrl(orgId: string, mediaUrl: string, maxBytes = 5 * 1024 * 1024): Promise<{ url: string; mime: string } | null> {
   try {
-    const media = readUploadedMedia(orgId, mediaUrl);
+    const media = await ensureUploadedMedia(orgId, mediaUrl);
     if (!media || !media.mime.startsWith('image/') || media.buffer.length > maxBytes) return null;
     return { url: `data:${media.mime};base64,${media.buffer.toString('base64')}`, mime: media.mime };
   } catch { return null; }

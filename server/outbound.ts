@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { get, run, UPLOADS_DIR } from './db.js';
+import { downloadUploadBackup, queueUploadBackup } from './backup.js';
 import { ApiError, appUrl, emitOrg, nowIso, uid } from './lib.js';
 import { sendViaWhatsApp, type SendPayload } from './wa-manager.js';
 
@@ -71,6 +72,7 @@ export function saveMediaBuffer(orgId: string, buffer: Buffer, mime: string, ori
   const cleanMime = normalizeMime(mime) || 'application/octet-stream';
   const filename = `${uid()}${safeExt(cleanMime, originalName)}`;
   fs.writeFileSync(path.join(dir, filename), buffer);
+  queueUploadBackup(orgId, filename, buffer, cleanMime);
   return { url: `/api/files/${orgId}/${filename}`, filename, size: buffer.length, mime: cleanMime };
 }
 
@@ -94,6 +96,22 @@ export function readUploadedMedia(orgId: string, url: string): { buffer: Buffer;
     if (sniffed !== 'application/octet-stream') mime = sniffed;
   }
   return { buffer, filename: m[2], mime };
+}
+
+/** Igual a readUploadedMedia, mas baixa do Supabase Storage quando o arquivo não está no disco local. */
+export async function ensureUploadedMedia(orgId: string, url: string): Promise<{ buffer: Buffer; filename: string; mime: string } | null> {
+  const local = readUploadedMedia(orgId, url);
+  if (local) return local;
+  const m = /^\/api\/files\/([a-zA-Z0-9-]+)\/([a-zA-Z0-9._-]+)$/.exec(url || '');
+  if (!m || m[1] !== orgId) return null;
+  const buffer = await downloadUploadBackup(orgId, m[2]);
+  if (!buffer) return null;
+  try {
+    const dir = path.join(UPLOADS_DIR, orgId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, m[2]), buffer);
+  } catch { /* serve direto do buffer baixado */ }
+  return readUploadedMedia(orgId, url) || { buffer, filename: m[2], mime: 'application/octet-stream' };
 }
 
 export function previewFor(type: string, content: string | null, caption?: string | null): string {
@@ -127,7 +145,7 @@ export async function sendOutbound(input: OutboundInput) {
 
   if (type !== 'text') {
     if (!input.mediaUrl) throw new ApiError(400, 'Arquivo de mídia ausente.');
-    const media = readUploadedMedia(orgId, input.mediaUrl);
+    const media = await ensureUploadedMedia(orgId, input.mediaUrl);
     if (!media) throw new ApiError(400, 'Arquivo de mídia não encontrado. Envie o arquivo novamente.');
     if (media.buffer.length > 25 * 1024 * 1024) throw new ApiError(400, 'O arquivo excede o limite de 25 MB do WhatsApp.');
     mediaUrl = input.mediaUrl; mediaMime = media.mime; mediaName = media.filename; mediaSize = media.buffer.length;

@@ -4,14 +4,15 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { initSchema, run, UPLOADS_DIR } from './db.js';
+import { AUTH_DIR, initSchema, run, snapshotDatabase } from './db.js';
+import { flushBackup, getBackupState, startBackup } from './backup.js';
 import { ApiError, nowIso, subscribeEvents } from './lib.js';
 import { requireAuth, seedPlatformAdmin, SESSION_COOKIE } from './auth.js';
 import { initWhatsAppManager, shutdownWhatsApp } from './wa-manager.js';
 import { registerInboundListener } from './inbound.js';
 import { runDueFollowUps } from './automations.js';
 import { applyOfficePresetOnBoot } from './office-preset.js';
-import { isAllowedMime, mimeToType, readUploadedMedia, saveMediaBuffer } from './outbound.js';
+import { ensureUploadedMedia, isAllowedMime, mimeToType, saveMediaBuffer } from './outbound.js';
 import authRoutes from './routes/auth.js';
 import conversationRoutes from './routes/conversations.js';
 import aiRoutes from './routes/ai.js';
@@ -63,7 +64,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, time: nowIso() }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, time: nowIso(), backup: getBackupState() }));
 
 /* Webhooks públicos (autenticados por assinatura/verify token) */
 app.use('/api/webhooks', webhooksRouter);
@@ -117,13 +118,13 @@ app.post('/api/uploads', requireAuth, (req: Request, res: Response, next: NextFu
 });
 
 /* Download e pré-visualização autenticada de arquivos */
-app.get('/api/files/:orgId/:filename', requireAuth, (req: Request, res: Response, next: NextFunction) => {
+app.get('/api/files/:orgId/:filename', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const auth = req.auth!;
     const { orgId, filename } = req.params;
     if (auth.orgId !== orgId && !auth.isPlatformAdmin) throw new ApiError(403, 'Acesso negado a este arquivo.');
     if (!/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes('..')) throw new ApiError(400, 'Nome de arquivo inválido.');
-    const media = readUploadedMedia(orgId, `/api/files/${orgId}/${filename}`);
+    const media = await ensureUploadedMedia(orgId, `/api/files/${orgId}/${filename}`);
     if (!media) throw new ApiError(404, 'Arquivo não encontrado.');
     const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
     const download = req.query.download === '1';
@@ -188,6 +189,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   initWhatsAppManager().catch((e) => console.error('[whatsapp] init:', e?.message || e));
 });
 
+/* Cópia automática do banco, arquivos e sessões do WhatsApp no Supabase Storage */
+startBackup({ snapshotDb: snapshotDatabase, authDir: AUTH_DIR });
+
 const scheduler = setInterval(() => {
   runDueFollowUps().catch((e) => console.error('[follow-up]', e?.message || e));
   try { run('DELETE FROM sessions WHERE expires_at < ?', nowIso()); run('DELETE FROM password_resets WHERE expires_at < ? AND used_at IS NULL', new Date(Date.now() - 86400000).toISOString()); } catch { /* ignore */ }
@@ -196,6 +200,7 @@ scheduler.unref();
 
 async function shutdown() {
   clearInterval(scheduler);
+  await Promise.race([flushBackup(), new Promise((r) => setTimeout(r, 6000))]).catch(() => undefined);
   await shutdownWhatsApp().catch(() => undefined);
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

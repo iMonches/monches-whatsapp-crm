@@ -213,7 +213,7 @@ async function processAi(orgId: string, conversationId: string, incomingText: st
     if (m.type === 'image' || m.type === 'sticker') {
       const caption = (m.caption || '').trim();
       if (role === 'user' && m.media_url && imageBudget > 0) {
-        const img = imageDataUrl(orgId, m.media_url);
+        const img = await imageDataUrl(orgId, m.media_url);
         if (img) {
           imageBudget -= 1;
           const label = m.type === 'sticker' ? '[Figurinha enviada pelo cliente]' : `[Imagem enviada pelo cliente${caption ? ': ' + caption : ''}]`;

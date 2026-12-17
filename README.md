@@ -51,7 +51,7 @@ Servidor Node.js (Express + TypeScript, executado com tsx)
    └── SQLite persistente (node:sqlite, WAL) em data/monches.db
 ```
 
-- **Sem Supabase:** o ambiente não tinha Supabase configurado nem chaves disponíveis. Para manter o sistema 100% funcional e persistente sem depender de conta externa, o backend usa SQLite nativo do Node (`node:sqlite`, `DatabaseSync`, modo WAL), com chaves estrangeiras ativadas, transações e filtro obrigatório por `org_id` em todas as consultas de tenant.
+- **Banco SQLite + backup no Supabase Storage:** o banco de trabalho é o SQLite nativo do Node (`node:sqlite`, `DatabaseSync`, modo WAL), com chaves estrangeiras ativadas, transações e filtro obrigatório por `org_id` em todas as consultas de tenant. Como o Render gratuito apaga o disco a cada deploy, um backup automático (`server/backup.ts`) envia o banco, os arquivos enviados e as sessões do WhatsApp para um bucket privado do Supabase Storage e restaura tudo quando o servidor inicia com o disco vazio. Veja [Backup automático no Supabase Storage](#backup-automático-no-supabase-storage).
 - **Banco de dados:** schema criado automaticamente na inicialização (`server/db.ts`) com tabelas para empresas, usuários, membros, sessões, convites, tokens de redefinição, WhatsApp, contatos, categorias, conversas, etiquetas, atribuições, mensagens, anexos, agente IA, instruções, base de conhecimento, aprovações, sessões/exemplos de treinamento, automações, execuções, horários, feriados, funil, oportunidades, notas internas, notificações, auditoria, configurações e respostas rápidas.
 - **Por que SQLite e não Postgres/Supabase:** escolha pragmática para o ambiente atual (um único processo, disco persistente). Para escala horizontal em vários servidores, seria necessário migrar para Postgres/Supabase e um armazenamento de sessões/filas compartilhado.
 - **Backend em TypeScript ESM:** imports relativos com `.js`, tipos do Node e do Express; `tsx` executa em desenvolvimento e produção.
@@ -113,6 +113,9 @@ Copie `.env.example` como referência. O servidor lê as variáveis do processo 
 | `NVIDIA_BASE_URL` | não | Padrão `https://integrate.api.nvidia.com/v1`. |
 | `NVIDIA_MODEL` | não | Padrão `nvidia/nemotron-3.5-super-vl-120b-a12b`. |
 | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | não | Verify token padrão para webhooks da API oficial quando a instância não define um. |
+| `SUPABASE_URL` | não | URL do projeto Supabase (ex.: `https://xxxx.supabase.co`). Ativa o backup automático junto com a chave abaixo. |
+| `SUPABASE_SERVICE_ROLE_KEY` | não | Chave `service_role` do Supabase, usada só no servidor para gravar no bucket privado. Nunca vai para o frontend. |
+| `SUPABASE_BUCKET` | não (padrão `monches-backups`) | Nome do bucket privado. É criado automaticamente se não existir. |
 
 ## Primeiro acesso e credenciais iniciais
 
@@ -179,6 +182,29 @@ Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` e `SMTP_FROM`. O li
 - **Mensagens de erro:** respostas genéricas no login e na recuperação de senha para não revelar existência de contas.
 - **Tarefas agendadas:** acompanhamentos rodam em um agendador interno do processo a cada 30 segundos (sem fila externa). Em várias instâncias, seria necessário um lock/fila compartilhada.
 
+## Backup automático no Supabase Storage
+
+O Render gratuito não tem disco fixo: a cada deploy, reinício ou após um período sem uso o servidor perde o disco local. Para os dados sobreviverem de graça, ative o backup no Supabase (plano gratuito):
+
+1. Crie um projeto em [supabase.com](https://supabase.com) (plano Free).
+2. Em **Project Settings > API**, copie a **Project URL** e a chave **`service_role`** (secreta).
+3. Cadastre no servidor (Render > Environment, ou secrets do projeto) as variáveis `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (e, se quiser, `SUPABASE_BUCKET`).
+4. Reinicie. O bucket privado `monches-backups` é criado automaticamente.
+
+O que o backup salva e restaura sozinho:
+
+- **Banco (`db/monches.db`):** cópia consistente gerada com `VACUUM INTO` e enviada a cada 15 segundos quando há alterações, e também no desligamento normal do servidor (deploy/reinício). Ao iniciar com o disco vazio, o banco é baixado antes de abrir o SQLite.
+- **Arquivos enviados (`uploads/{empresa}/{arquivo}`):** todo arquivo salvo é enviado ao bucket e baixado sob demanda se não estiver no disco local.
+- **Sessões do WhatsApp (`baileys.tar.gz`):** pasta de credenciais do Baileys compactada e enviada a cada minuto quando muda, restaurada no início para não precisar ler o QR de novo.
+- **Segurança:** se a restauração falhar (rede fora, chave errada), o servidor sobe com banco novo mas **pausa o envio** para não sobrescrever a cópia salva na nuvem. O estado aparece em `GET /api/health` (`backup`).
+
+Limites e avisos:
+
+- Em queda brusca (SIGKILL, falta de energia) pode perder até cerca de 15 segundos de alterações; deploy e desligamento normal fazem o envio final.
+- O plano gratuito do Supabase tem 1 GB de Storage e pausa o projeto após 7 dias sem uso; os dados continuam salvos e voltam ao clicar em **Restore** no painel do Supabase.
+- Atrasos de rede não bloqueiam a aplicação: o envio roda em segundo plano e a falha aparece em `last_error` no `/api/health`.
+- Sem as variáveis do Supabase, nada muda: o sistema continua usando só o SQLite local (dados perdidos quando o disco é apagado).
+
 ## Deploy no Render
 
 O arquivo `render.yaml` descreve um Web Service Node com disco persistente:
@@ -196,8 +222,9 @@ Passos:
 3. Preencha as variáveis de SMTP e, se desejar, `NVIDIA_API_KEY` (ou configure a chave pela interface depois).
 4. No primeiro deploy, acesse a URL, entre com `monches` / `7102` e troque a senha.
 5. Para a API oficial do WhatsApp, cadastre o webhook com a URL pública `https://SEU_DOMINIO/api/webhooks/whatsapp`.
+6. Para sobreviver ao disco efêmero do plano gratuito, configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (veja [Backup automático no Supabase Storage](#backup-automático-no-supabase-storage)).
 
-O plano gratuito do Render não oferece disco persistente; use um plano com disco (o `render.yaml` usa `starter`) ou outro provedor com volume persistente. Faça backup de `data/monches.db`, `data/baileys` e `data/uploads`.
+O plano gratuito do Render não oferece disco persistente; use o backup no Supabase Storage (grátis) ou um plano pago com disco (o `render.yaml` usa `starter`).
 
 > O `cloud_show_dev_server`/preview deste ambiente mostra a aplicação rodando localmente, mas não substitui o deploy em produção nem foi usado para validar o Render.
 

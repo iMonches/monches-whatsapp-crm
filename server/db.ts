@@ -1,15 +1,35 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { markDirty, restoreBaileysIfMissing, restoreDbIfMissing } from './backup.js';
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export const AUTH_DIR = path.join(DATA_DIR, 'baileys');
+const DB_PATH = path.join(DATA_DIR, 'monches.db');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+/* Com o backup no Supabase Storage ativo, restaura o banco e as sessões do WhatsApp
+   quando o disco local está vazio (deploy/reinício em hospedagem sem disco fixo). */
+await restoreDbIfMissing(DB_PATH);
+await restoreBaileysIfMissing(AUTH_DIR);
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'monches.db'));
+export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+
+/** Gera uma cópia consistente do banco (segura mesmo com o banco em uso) para enviar à nuvem. */
+export function snapshotDatabase(): Buffer {
+  const tmp = path.join(os.tmpdir(), `monches-snapshot-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.db`);
+  try {
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    return fs.readFileSync(tmp);
+  } finally {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+  }
+}
 
 export function all<T = any>(sql: string, ...params: any[]): T[] {
   return db.prepare(sql).all(...params) as T[];
@@ -19,6 +39,7 @@ export function get<T = any>(sql: string, ...params: any[]): T | undefined {
 }
 export function run(sql: string, ...params: any[]): { changes: number; lastInsertRowid: number } {
   const r = db.prepare(sql).run(...params);
+  if (Number(r.changes) > 0) markDirty();
   return { changes: Number(r.changes), lastInsertRowid: Number(r.lastInsertRowid) };
 }
 export function tx<T>(fn: () => T): T {

@@ -1,7 +1,7 @@
 import { all, get, run } from './db.js';
 import { emitOrg, jsonParse, nowIso, uid } from './lib.js';
 import { generateOutreach, getAgent } from './ai.js';
-import { mimeToType, readUploadedMedia, sendOutbound } from './outbound.js';
+import { ensureUploadedMedia, mimeToType, sendOutbound } from './outbound.js';
 
 const active = new Set<string>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -136,7 +136,7 @@ async function runLoop(campaignId: string) {
         if (link) await sendOutbound({ orgId: cur.org_id, conversationId: conversation.id, type: 'text', content: link, sentByAi: true, logFailure: true });
 
         for (const att of jsonParse<any[]>(cur.attachments, [])) {
-          const media = readUploadedMedia(cur.org_id, att?.url);
+          const media = await ensureUploadedMedia(cur.org_id, att?.url);
           if (!media) continue;
           await sendOutbound({
             orgId: cur.org_id, conversationId: conversation.id, type: mimeToType(media.mime),

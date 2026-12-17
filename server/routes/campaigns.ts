@@ -4,7 +4,7 @@ import { ApiError, asInt, asString, emitOrg, nowIso, uid } from '../lib.js';
 import { audit, requireAuth, requirePerm } from '../auth.js';
 import { campaignGreeting, listCampaigns, normalizePhone, parseTargets, pauseCampaign, renderTemplate, startCampaign } from '../campaigns.js';
 import { generateOutreach } from '../ai.js';
-import { readUploadedMedia } from '../outbound.js';
+import { ensureUploadedMedia } from '../outbound.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -57,7 +57,7 @@ router.post('/', requirePerm('conversations.reply'), async (req: Request, res: R
       for (const raw of b.attachments.slice(0, 8)) {
         const url = typeof raw === 'string' ? raw : asString(raw?.url);
         if (!url) continue;
-        const media = readUploadedMedia(auth.orgId, url);
+        const media = await ensureUploadedMedia(auth.orgId, url);
         if (!media) throw new ApiError(400, 'Um dos anexos não foi encontrado. Envie o arquivo novamente.');
         attachments.push({ url, caption: typeof raw === 'object' ? asString(raw?.caption).trim().slice(0, 500) : '', name: media.filename });
       }
