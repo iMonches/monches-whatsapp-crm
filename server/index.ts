@@ -10,6 +10,7 @@ import { requireAuth, seedPlatformAdmin, SESSION_COOKIE } from './auth.js';
 import { initWhatsAppManager, shutdownWhatsApp } from './wa-manager.js';
 import { registerInboundListener } from './inbound.js';
 import { runDueFollowUps } from './automations.js';
+import { applyOfficePresetOnBoot } from './office-preset.js';
 import { isAllowedMime, mimeToType, readUploadedMedia, saveMediaBuffer } from './outbound.js';
 import authRoutes from './routes/auth.js';
 import conversationRoutes from './routes/conversations.js';
@@ -27,6 +28,7 @@ const isProd = process.env.NODE_ENV === 'production';
 
 initSchema();
 seedPlatformAdmin();
+applyOfficePresetOnBoot();
 registerInboundListener();
 
 const app = express();
