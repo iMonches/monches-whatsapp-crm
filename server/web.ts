@@ -40,7 +40,7 @@ function cleanJina(markdown: string): string {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-const LEGAL_RE = /\b(lei|leis|legal|jur[ií]dic|direito|direitos|c[oó]digo|artigo|art\.?|cpc|clt|cdc|cc|cf|constitui[cç][aã]o|processo|processual|tribunal|juiz|ju[ií]za|advogad[oa]|oab|stf|stj|tst|trt|tjrs|recurso|prazo|indeniza[cç][aã]o|dano|trabalhista|consumidor|inquilinato|loca[cç][aã]o|aluguel|fam[ií]lia|invent[aá]rio|pens[aã]o|aposentadoria|crime|penal|c[ií]vel|contrato|execu[cç][aã]o|penhora|usucapi[aã]o|heran[cç]a|testamento|div[oó]rcio|guarda|alimentos|rescis[aã]o|verbas|fgts|inss|previdenci[aá]rio)\b/i;
+const LEGAL_RE = /\b(lei|leis|legal|jur[ií]dic|direito|direitos|c[oó]digo|artigo|art\.?|cpc|clt|cdc|constitui[cç][aã]o|stf|stj|tst|trt|tjrs|advogad[oa]|oab|contestar|contesta[cç][aã]o|recurso|indeniza[cç][aã]o|dano moral|trabalhista|consumidor|inquilinato|loca[cç][aã]o|aluguel|invent[aá]rio|pens[aã]o|aposentadoria|crime|penal|usucapi[aã]o|heran[cç]a|testamento|div[oó]rcio|rescis[aã]o|verbas|fgts|inss|previdenci[aá]rio|liminar|habeas|penhora|execu[cç][aã]o|peti[cç][aã]o|processual|c[ií]vel)\b/i;
 
 export function isLegalQuery(query: string): boolean { return LEGAL_RE.test(query); }
 
