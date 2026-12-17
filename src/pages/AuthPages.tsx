@@ -48,11 +48,11 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
   );
 }
 
-function PasswordInput({ value, onChange, placeholder, autoComplete, name, required = true }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string; name?: string; required?: boolean }) {
+function PasswordInput({ value, onChange, placeholder, autoComplete, name, required = true, inputClassName }: { value: string; onChange: (v: string) => void; placeholder?: string; autoComplete?: string; name?: string; required?: boolean; inputClassName?: string }) {
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
-      <Input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder || '••••••••'} autoComplete={autoComplete} name={name} required={required} className="pr-11" />
+      <Input type={show ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder || '••••••••'} autoComplete={autoComplete} name={name} required={required} className={`pr-11 ${inputClassName || ''}`} />
       <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-ink-400 transition hover:text-ink-100">{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
     </div>
   );
@@ -90,7 +90,7 @@ export function LoginPage() {
           <div className="relative"><User size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-500" /><Input value={login} onChange={(e) => setLogin(e.target.value)} placeholder="seu.usuario ou email@empresa.com" autoComplete="username" autoFocus className="pl-10" /></div>
         </Field>
         <Field label="Senha">
-          <div className="relative"><Lock size={16} className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-ink-500" /><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" /></div>
+          <div className="relative"><Lock size={16} className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-ink-500" /><PasswordInput value={password} onChange={setPassword} autoComplete="current-password" inputClassName="pl-10" /></div>
         </Field>
         <div className="flex justify-end"><Link to="/forgot-password" className="text-xs font-medium text-brand-300 hover:text-brand-200">Esqueci minha senha</Link></div>
         <Button type="submit" size="lg" className="w-full" loading={loading}>{loading ? 'Entrando...' : 'Entrar'} {!loading && <ArrowRight size={16} />}</Button>

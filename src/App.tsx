@@ -53,8 +53,8 @@ function Forbidden() {
 }
 
 function Guard({ perm, anyPerm, platform, children }: { perm?: string; anyPerm?: string[]; platform?: boolean; children: React.ReactNode }) {
-  const { can, isPlatformAdmin } = useAuth();
-  if (platform && !isPlatformAdmin) return <Forbidden />;
+  const { me, can, isPlatformAdmin } = useAuth();
+  if (platform && !isPlatformAdmin && me?.active_org.role !== 'owner') return <Forbidden />;
   if (perm && !can(perm)) return <Forbidden />;
   if (anyPerm && !anyPerm.some((p) => can(p))) return <Forbidden />;
   return <>{children}</>;

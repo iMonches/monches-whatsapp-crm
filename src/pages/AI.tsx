@@ -10,7 +10,7 @@ import { Badge, Button, EmptyState, ErrorState, Field, Input, LoadingState, Moda
 import { cn, formatDateTime, KNOWLEDGE_STATUS } from '../lib/format';
 
 interface Agent {
-  id: string; name: string; provider: string; base_url: string; model: string; has_key: boolean; key_source: string | null; key_hint: string | null;
+  id: string; name: string; provider: string; base_url: string; model: string; has_key: boolean; key_source: string | null;
   temperature: number; max_tokens: number; system_prompt: string; is_active: boolean; auto_reply_enabled: boolean; handoff_keywords: string[];
 }
 
@@ -160,7 +160,7 @@ export default function AIPage() {
     catch (e) { toast.error(errorMessage(e)); }
   };
 
-  const keyInputPlaceholder = agent?.has_key ? `Chave configurada (${agent.key_source === 'environment' ? 'variável de ambiente' : 'banco de dados'} ${agent.key_hint || ''}). Deixe em branco para manter.` : 'nvapi-... (ainda não configurada)';
+  const keyInputPlaceholder = agent?.has_key ? `Chave configurada (${agent.key_source === 'environment' ? 'variável de ambiente' : 'banco de dados'}). Deixe em branco para manter.` : 'Informe a chave da API NVIDIA';
   const tabs = useMemo(() => [
     { key: 'config', label: 'Agente NVIDIA', icon: Bot }, { key: 'instructions', label: 'Instruções de comportamento', icon: ListChecks, count: instructions.filter((i) => i.active).length },
     { key: 'knowledge', label: 'Base de conhecimento', icon: BookOpen, count: kCounts.total },

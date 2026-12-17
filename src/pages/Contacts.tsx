@@ -300,9 +300,9 @@ export default function ContactsPage() {
                             </div>
                             <div className="mt-2 flex items-center justify-between gap-2 border-t border-ink-700/60 pt-2 text-[10px] text-ink-500"><span title={formatDateTime(o.last_message_at || o.updated_at)}><Clock size={10} className="mr-1 inline" />{o.last_message_at ? `Última interação ${relativeTime(o.last_message_at)}` : `Atualizada ${relativeTime(o.updated_at)}`}</span></div>
                             <div className="mt-2 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                              <select value={o.stage_id} onChange={(e) => void moveOpp(o.id, e.target.value)} aria-label="Mover oportunidade de etapa" className="field flex-1 appearance-none px-2 py-1.5 pr-6 text-[10px]">
+                              <Select value={o.stage_id} onChange={(e) => void moveOpp(o.id, e.target.value)} aria-label="Mover oportunidade de etapa" className="flex-1 pl-2 pr-7 py-1.5 text-[10px]" style={{ backgroundPosition: 'right 6px center' }}>
                                 {pipeline.stages.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                              </select>
+                              </Select>
                               {o.last_conversation_id && <Link to={`/conversations?id=${o.last_conversation_id}`} title="Abrir conversa" className="rounded-lg border border-ink-600 p-1.5 text-ink-300 transition hover:border-brand-500/40 hover:text-brand-300"><MessageCircle size={13} /></Link>}
                             </div>
                           </div>

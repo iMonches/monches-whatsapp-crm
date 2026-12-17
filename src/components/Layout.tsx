@@ -76,7 +76,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex h-16 items-center px-5"><Logo /></div>
       <div className="scrollbar-none flex-1 overflow-y-auto px-3 pb-4">
         {NAV_GROUPS.map((group) => {
-          const items = group.items.filter((it) => it.platform ? isPlatformAdmin : (!it.perm || can(it.perm)));
+          const canManageOrgs = isPlatformAdmin || me.active_org.role === 'owner';
+          const items = group.items.filter((it) => it.platform ? canManageOrgs : (!it.perm || can(it.perm)));
           if (!items.length) return null;
           return (
             <div key={group.title} className="mb-4">

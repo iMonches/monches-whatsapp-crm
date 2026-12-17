@@ -225,27 +225,55 @@ router.get('/orgs', requireAuth, (req: Request, res: Response) => {
   }
 });
 
-router.post('/orgs', requirePlatformAdmin, (req: Request, res: Response, next: NextFunction) => {
+router.post('/orgs', requireAuth, (req: Request, res: Response, next: NextFunction) => {
   try {
     const auth = req.auth!;
+    if (!auth.isPlatformAdmin && auth.role !== 'owner') throw new ApiError(403, 'Apenas administradores principais podem criar empresas.');
     const name = asString(req.body?.name).trim();
     if (name.length < 2) throw new ApiError(400, 'Informe o nome da empresa.');
     const ownerEmail = asString(req.body?.owner_email).trim().toLowerCase();
+    const ownerName = asString(req.body?.owner_name).trim();
+    let ownerUsername = asString(req.body?.owner_username).trim().toLowerCase();
+    let ownerPassword = asString(req.body?.owner_password);
     let ownerId: string | undefined;
+    let generated: string | null = null;
+    let createdOwner: any = null;
     if (ownerEmail) {
-      const user = get<any>('SELECT id FROM users WHERE email = ? COLLATE NOCASE', ownerEmail);
-      if (!user) throw new ApiError(400, 'Não existe conta com este e-mail. Crie o usuário primeiro ou deixe o campo vazio.');
-      ownerId = user.id;
+      if (!isEmail(ownerEmail)) throw new ApiError(400, 'Informe um e-mail válido para o responsável.');
+      const existing = get<any>('SELECT id, name, username, email FROM users WHERE email = ? COLLATE NOCASE', ownerEmail);
+      if (existing) {
+        ownerId = existing.id;
+      } else {
+        if (ownerName.length < 2) throw new ApiError(400, 'Informe o nome completo do responsável pelo novo acesso.');
+        if (ownerUsername) {
+          if (!/^[a-z0-9._-]{3,30}$/.test(ownerUsername)) throw new ApiError(400, 'Nome de usuário inválido. Use 3 a 30 caracteres (letras, números, ponto, hífen ou sublinhado).');
+          if (get('SELECT id FROM users WHERE username = ? COLLATE NOCASE', ownerUsername)) throw new ApiError(409, 'Nome de usuário já está em uso.');
+        } else ownerUsername = uniqueUsername(ownerEmail);
+        if (!ownerPassword) { generated = randomPassword() + 'a1'; ownerPassword = generated; }
+        const policy = checkPasswordPolicy(ownerPassword);
+        if (policy) throw new ApiError(400, policy);
+        const userId = uid(); const now = nowIso();
+        run('INSERT INTO users (id, name, username, email, password_hash, is_platform_admin, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)',
+          userId, ownerName.slice(0, 120), ownerUsername, ownerEmail, hashPassword(ownerPassword), generated ? 1 : 0, now);
+        ownerId = userId;
+        createdOwner = { name: ownerName.slice(0, 120), email: ownerEmail, username: ownerUsername, temporary_password: generated };
+      }
+    } else if (!auth.isPlatformAdmin) {
+      ownerId = auth.user.id;
     }
     const orgId = createOrganization(name, ownerId);
-    audit({ orgId, userId: auth.user.id, ip: auth.ip }, 'organization.create', 'organization', orgId, { name, owner_email: ownerEmail || null });
-    res.status(201).json({ organization: get('SELECT * FROM organizations WHERE id = ?', orgId) });
+    audit({ orgId, userId: auth.user.id, ip: auth.ip }, 'organization.create', 'organization', orgId, { name, owner_email: ownerEmail || null, new_owner_account: Boolean(createdOwner) });
+    res.status(201).json({ organization: get('SELECT * FROM organizations WHERE id = ?', orgId), owner: createdOwner });
   } catch (e) { next(e); }
 });
 
-router.patch('/orgs/:id', requirePlatformAdmin, (req: Request, res: Response, next: NextFunction) => {
+router.patch('/orgs/:id', requireAuth, (req: Request, res: Response, next: NextFunction) => {
   try {
     const auth = req.auth!;
+    if (!auth.isPlatformAdmin) {
+      const member = get<any>("SELECT id FROM organization_members WHERE org_id = ? AND user_id = ? AND role = 'owner' AND status = 'active'", req.params.id, auth.user.id);
+      if (!member) throw new ApiError(404, 'Empresa não encontrada.');
+    }
     const org = get<any>('SELECT * FROM organizations WHERE id = ?', req.params.id);
     if (!org) throw new ApiError(404, 'Empresa não encontrada.');
     const name = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim().slice(0, 120) : org.name;

@@ -108,13 +108,10 @@ function ContactPanel({ detail, canReply, busy, onClose, onAddNote, onAddLabel, 
 function CategorySelectInline({ detail, categories, disabled, onChange }: { detail: DetailData; categories: any[]; disabled: boolean; onChange: (cid: string | null) => void }) {
   const conv = detail.conversation;
   return (
-    <div className="relative">
-      <select value={conv.category_id || ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled} className="field appearance-none py-2 pr-8 text-xs">
-        <option value="">Sem categoria</option>
-        {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-500">▾</span>
-    </div>
+    <Select value={conv.category_id || ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled} className="py-2 text-xs">
+      <option value="">Sem categoria</option>
+      {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </Select>
   );
 }
 
@@ -457,11 +454,11 @@ export default function InboxPage() {
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
                 {canReply && (
-                  <div className="relative hidden xl:block">
-                    <select value={conv.category_id || ''} onChange={(e) => void changeCategory(e.target.value || null)} title="Mover para categoria" className="field h-8 max-w-[150px] appearance-none py-0 pr-7 text-[11px]">
+                  <div className="hidden xl:block">
+                    <Select value={conv.category_id || ''} onChange={(e) => void changeCategory(e.target.value || null)} title="Mover para categoria" className="h-8 max-w-[150px] py-0 pr-8 text-[11px]">
                       <option value="">Sem categoria</option>
                       {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    </Select>
                   </div>
                 )}
                 {canReply && <button onClick={() => void toggleStar()} title={conv.is_important ? 'Remover importância' : 'Marcar como importante'} aria-label="Marcar como importante" className={cn('rounded-lg p-2 transition hover:bg-ink-700', conv.is_important ? 'text-amber-400' : 'text-ink-400 hover:text-ink-100')}><Star size={17} className={conv.is_important ? 'fill-amber-400' : ''} /></button>}

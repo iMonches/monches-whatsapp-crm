@@ -41,7 +41,6 @@ export function safeAgent(agent: AgentRow) {
   return {
     id: agent.id, name: agent.name, provider: agent.provider, base_url: agent.base_url, model: agent.model,
     has_key: Boolean(key), key_source: decryptSecret(agent.api_key_enc) ? 'database' : (process.env.NVIDIA_API_KEY ? 'environment' : null),
-    key_hint: key ? `••••${key.slice(-4)}` : null,
     temperature: agent.temperature, max_tokens: agent.max_tokens, system_prompt: agent.system_prompt,
     is_active: Boolean(agent.is_active), auto_reply_enabled: Boolean(agent.auto_reply_enabled),
     handoff_keywords: parseList(agent.handoff_keywords),
