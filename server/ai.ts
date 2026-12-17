@@ -140,19 +140,57 @@ ${mode === 'live'
     : 'Você está em um SIMULADOR DE TREINAMENTO. Responda SOMENTE com um objeto JSON válido, sem markdown, no formato: {"reply":"resposta ao participante","handoff":false,"handoff_reason":"","intent":"intenção identificada","summary":"resumo curto"}. Não altere regras nem conhecimentos; apenas converse.'}`;
 }
 
+function tryJson(s: string): any {
+  try { return JSON.parse(s); } catch { return null; }
+}
+function unescapeJsonText(s: string): string {
+  return s.replace(/\\n/g, '\n').replace(/\\r/g, '').replace(/\\t/g, ' ').replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim();
+}
+function toParsed(obj: any) {
+  return {
+    reply: String(obj.reply || '').trim(), handoff: Boolean(obj.handoff),
+    handoff_reason: String(obj.handoff_reason || ''), intent: String(obj.intent || '').slice(0, 120), summary: String(obj.summary || '').slice(0, 600),
+  };
+}
+
 export function parseAgentOutput(raw: string, mode: 'live' | 'training'): { reply: string; handoff: boolean; handoff_reason: string; intent: string; summary: string } {
   let text = (raw || '').trim();
   text = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
-  let obj: any = null;
-  try { obj = JSON.parse(text); } catch {
+  // O modelo de raciocínio às vezes devolve JSON com quebras de linha literais dentro da string; tenta recuperar.
+  const clean = text.replace(/[\u0000-\u001f]+/g, ' ');
+  let obj: any = tryJson(text) || tryJson(clean);
+  if (!obj) {
     const start = text.indexOf('{'); const end = text.lastIndexOf('}');
-    if (start >= 0 && end > start) { try { obj = JSON.parse(text.slice(start, end + 1)); } catch { obj = null; } }
+    if (start >= 0 && end > start) obj = tryJson(text.slice(start, end + 1)) || tryJson(text.slice(start, end + 1).replace(/[\u0000-\u001f]+/g, ' '));
   }
-  if (obj && typeof obj === 'object' && typeof obj.reply === 'string') {
-    return {
-      reply: obj.reply.trim(), handoff: Boolean(obj.handoff),
-      handoff_reason: String(obj.handoff_reason || ''), intent: String(obj.intent || '').slice(0, 120), summary: String(obj.summary || '').slice(0, 600),
-    };
+  // Se o campo reply veio com outro JSON dentro (string aninhada), abre o JSON interno.
+  if (obj && typeof obj.reply === 'string' && /^\s*\{[\s\S]*"reply"\s*:/.test(obj.reply)) {
+    const inner = tryJson(obj.reply) || tryJson(obj.reply.replace(/[\u0000-\u001f]+/g, ' '));
+    if (inner && typeof inner.reply === 'string') obj = { ...obj, ...inner, reply: inner.reply };
+  }
+  if (obj && typeof obj === 'object' && typeof obj.reply === 'string' && obj.reply.trim()) {
+    return toParsed(obj);
+  }
+  // Recuperação por expressão regular quando o JSON está malformado.
+  const replyMatch = text.match(/"reply"\s*:\s*"([\s\S]*?)"\s*,\s*"(?:handoff|handoff_reason|intent|summary)"/);
+  if (replyMatch) {
+    const reply = unescapeJsonText(replyMatch[1]);
+    if (reply) {
+      return {
+        reply, handoff: /"handoff"\s*:\s*true/i.test(text),
+        handoff_reason: (text.match(/"handoff_reason"\s*:\s*"([^"]*)"/) || [])[1] || '',
+        intent: ((text.match(/"intent"\s*:\s*"([^"]*)"/) || [])[1] || '').slice(0, 120),
+        summary: ((text.match(/"summary"\s*:\s*"([^"]*)"/) || [])[1] || '').slice(0, 600),
+      };
+    }
+  }
+  // Último recurso: nunca enviar JSON cru ao cliente.
+  if (/^\s*\{\s*"reply"\s*:/.test(text)) {
+    let s = text.replace(/^\s*\{\s*"reply"\s*:\s*"?/, '');
+    const cut = s.search(/"\s*,\s*"(?:handoff|handoff_reason|intent|summary)"/);
+    if (cut >= 0) s = s.slice(0, cut);
+    s = unescapeJsonText(s.replace(/"\s*\}\s*$/, ''));
+    if (s) return { reply: s, handoff: /"handoff"\s*:\s*true/i.test(text), handoff_reason: '', intent: '', summary: '' };
   }
   if (!text) throw new ApiError(502, 'A IA não retornou resposta.');
   return { reply: text, handoff: false, handoff_reason: '', intent: '', summary: '' };
