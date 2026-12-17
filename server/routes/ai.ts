@@ -50,7 +50,7 @@ router.post('/agent/test', requirePerm('ai.manage'), async (req: Request, res: R
     const sample = await callNvidia(agent, [
       { role: 'system', content: 'Você é um teste de conexão. Responda em português, em no máximo 12 palavras.' },
       { role: 'user', content: 'Responda apenas: conexão com a NVIDIA confirmada.' },
-    ], 40);
+    ], 200);
     const latency = Date.now() - started;
     audit(auth, 'ai.agent.test', 'ai_agent', agent.id, { ok: true, latency_ms: latency });
     res.json({ ok: true, latency_ms: latency, model: agent.model, sample: sample.trim().slice(0, 300) });

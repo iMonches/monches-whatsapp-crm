@@ -151,7 +151,8 @@ export async function callNvidia(agent: AgentRow, messages: { role: string; cont
   }
   let data: any;
   try { data = JSON.parse(bodyText); } catch { throw new ApiError(502, 'Resposta inválida da NVIDIA.'); }
-  const content = data?.choices?.[0]?.message?.content;
+  const message = data?.choices?.[0]?.message || {};
+  const content = typeof message.content === 'string' ? message.content : (typeof message.reasoning_content === 'string' ? message.reasoning_content : null);
   if (typeof content !== 'string') throw new ApiError(502, 'A NVIDIA não retornou conteúdo textual.');
   return content;
 }

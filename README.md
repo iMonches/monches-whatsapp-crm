@@ -111,7 +111,7 @@ Copie `.env.example` como referência. O servidor lê as variáveis do processo 
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | não | Envio de e-mails de recuperação de senha. `SMTP_HOST` e `SMTP_FROM` são suficientes para ativar o SMTP; porta 465 usa TLS. Sem SMTP em produção, a recuperação de senha responde 503. |
 | `NVIDIA_API_KEY` | não | Chave NVIDIA opcional como padrão para novas empresas. Também pode ser cadastrada pela interface em **Inteligência artificial** (recomendado; fica cifrada no banco). |
 | `NVIDIA_BASE_URL` | não | Padrão `https://integrate.api.nvidia.com/v1`. |
-| `NVIDIA_MODEL` | não | Padrão `meta/llama-3.3-70b-instruct`. |
+| `NVIDIA_MODEL` | não | Padrão `nvidia/nemotron-3.5-super-vl-120b-a12b`. |
 | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | não | Verify token padrão para webhooks da API oficial quando a instância não define um. |
 
 ## Primeiro acesso e credenciais iniciais
@@ -132,7 +132,7 @@ Nenhuma chave real está incluída no repositório. As integrações abaixo são
 ### NVIDIA (IA)
 
 1. Acesse **Inteligência artificial** com um perfil com permissão `ai.manage`.
-2. Informe a chave de API da NVIDIA (formato `nvapi-...`), URL base (padrão `https://integrate.api.nvidia.com/v1`) e modelo (padrão `meta/llama-3.3-70b-instruct`).
+2. Informe a chave de API da NVIDIA (formato `nvapi-...`), URL base (padrão `https://integrate.api.nvidia.com/v1`) e modelo (padrão `nvidia/nemotron-3.5-super-vl-120b-a12b`).
 3. Clique em **Testar conexão** — o teste faz uma chamada real ao endpoint `/chat/completions` e só confirma sucesso se a API responder.
 4. Salve. A chave é cifrada com AES-256-GCM (chave derivada de `APP_SECRET`) e nunca aparece de volta na interface; apenas o indicador “chave configurada” e a origem (banco ou ambiente).
 5. Ajuste prompt de sistema, instruções, palavras-chave de transferência e a base de conhecimento aprovada.

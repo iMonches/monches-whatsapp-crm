@@ -125,7 +125,7 @@ export function initSchema() {
   CREATE TABLE IF NOT EXISTS ai_agents (
     id TEXT PRIMARY KEY, org_id TEXT NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE CASCADE,
     name TEXT NOT NULL DEFAULT 'Assistente Monches', provider TEXT NOT NULL DEFAULT 'nvidia',
-    base_url TEXT NOT NULL DEFAULT 'https://integrate.api.nvidia.com/v1', model TEXT NOT NULL DEFAULT 'meta/llama-3.3-70b-instruct',
+    base_url TEXT NOT NULL DEFAULT 'https://integrate.api.nvidia.com/v1', model TEXT NOT NULL DEFAULT 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     api_key_enc TEXT, temperature REAL NOT NULL DEFAULT 0.3, max_tokens INTEGER NOT NULL DEFAULT 700,
     system_prompt TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, auto_reply_enabled INTEGER NOT NULL DEFAULT 1,
     handoff_keywords TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL

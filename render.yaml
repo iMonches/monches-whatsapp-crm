@@ -27,7 +27,7 @@ services:
       - key: NVIDIA_BASE_URL
         value: https://integrate.api.nvidia.com/v1
       - key: NVIDIA_MODEL
-        value: meta/llama-3.3-70b-instruct
+        value: nvidia/nemotron-3.5-super-vl-120b-a12b
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

@@ -109,7 +109,7 @@ export function seedOrgDefaults(orgId: string) {
     run(`INSERT INTO ai_agents (id, org_id, name, provider, base_url, model, api_key_enc, temperature, max_tokens, system_prompt, is_active, auto_reply_enabled, handoff_keywords, created_at, updated_at)
          VALUES (?, ?, ?, 'nvidia', ?, ?, ?, 0.3, 700, ?, 1, 1, ?, ?, ?)`,
     uid(), orgId, 'Assistente Monches', process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1',
-    process.env.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct', envKey ? encryptSecret(envKey) : null,
+    process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b', envKey ? encryptSecret(envKey) : null,
     DEFAULT_SYSTEM_PROMPT, JSON.stringify(['atendente', 'humano', 'falar com alguém', 'falar com uma pessoa', 'suporte humano']), now, now);
   }
   const hasHours = get('SELECT id FROM business_hours WHERE org_id = ? LIMIT 1', orgId);
