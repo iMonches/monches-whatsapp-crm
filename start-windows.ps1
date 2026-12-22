@@ -46,6 +46,14 @@ if (-not (Test-Path "dist/index.html")) {
 }
 
 $cloudflared = Get-Command cloudflared -ErrorAction SilentlyContinue
+if (-not $cloudflared) {
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    Write-Host "Instalando Cloudflare Tunnel gratuito..." -ForegroundColor Cyan
+    winget install --id Cloudflare.cloudflared --exact --silent --accept-package-agreements --accept-source-agreements
+    $cloudflared = Get-Command cloudflared -ErrorAction SilentlyContinue
+  }
+}
 if ($cloudflared) {
   $logOut = Join-Path $env:TEMP "monches-cloudflared-out.log"
   $logErr = Join-Path $env:TEMP "monches-cloudflared-err.log"
