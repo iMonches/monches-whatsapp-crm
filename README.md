@@ -205,6 +205,47 @@ Limites e avisos:
 - Atrasos de rede não bloqueiam a aplicação: o envio roda em segundo plano e a falha aparece em `last_error` no `/api/health`.
 - Sem as variáveis do Supabase, nada muda: o sistema continua usando só o SQLite local (dados perdidos quando o disco é apagado).
 
+## Executar no Windows com WhatsApp QR (computador como servidor)
+
+Este é o modo gratuito para manter o Baileys conectado sem contratar hospedagem: o computador executa o processo Node.js e guarda o banco SQLite em `data/`. O painel e as conversas continuam usando o mesmo servidor; o Supabase Storage recebe cópias do banco, mídias e credenciais do Baileys quando configurado.
+
+### Preparação única
+
+1. Instale **Node.js 24 LTS** (Node 22.5+ é o mínimo).
+2. Instale o Cloudflare Tunnel gratuito: `winget install --id Cloudflare.cloudflared --exact`.
+3. Baixe/clonе este repositório no computador e abra PowerShell na pasta do projeto.
+4. Execute `npm install`.
+5. Copie `.env.example` para `.env` e preencha:
+   - `APP_SECRET`: segredo aleatório forte (32+ caracteres).
+   - `SUPABASE_URL`: URL do projeto Supabase.
+   - `SUPABASE_SERVICE_ROLE_KEY`: chave secreta service_role do projeto, somente no arquivo local do servidor.
+   - `SUPABASE_BUCKET=monches-backups`.
+6. Mantenha `.env` privado; ele não deve ser enviado ao GitHub nem compartilhado.
+
+### Iniciar
+
+No PowerShell, execute:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\start-windows.ps1
+```
+
+O script verifica Node, instala dependências se necessário, compila o painel, abre um Cloudflare Quick Tunnel e inicia o servidor. Ele mostra um endereço público `trycloudflare.com`; use esse endereço no celular e em outros dispositivos. O endereço rápido pode mudar quando o túnel for reiniciado. O servidor permanece rodando na janela do PowerShell.
+
+**Importante:** não feche a janela nem deixe o Windows suspender. Para manter 24 horas, deixe o computador ligado, conectado à internet e com suspensão desativada. Se o WhatsApp desconectar, o Baileys tenta reconectar; se o PC reiniciar, execute o script novamente. O QR não deve precisar ser lido de novo enquanto a sessão salva continuar válida.
+
+### Persistência e cópias de segurança
+
+- Banco principal: `data/monches.db` no computador.
+- Sessão QR/Baileys: `data/baileys/`.
+- Mídias: `data/uploads/`.
+- Com Supabase configurado, o banco é sincronizado periodicamente, mídias são copiadas ao serem recebidas/enviadas e a sessão Baileys é copiada quando muda.
+- No encerramento normal com Ctrl+C, o servidor tenta enviar a cópia final antes de fechar.
+- Se o PC ficar desligado, o painel e os dados já copiados continuam na nuvem, mas o WhatsApp não recebe nem envia mensagens até o servidor voltar.
+
+O Cloudflare Quick Tunnel gratuito fornece um endereço temporário, não um domínio fixo. O endereço muda ao reiniciar o túnel; isso não apaga o banco nem a sessão.
+
 ## Deploy no Render
 
 O arquivo `render.yaml` descreve um Web Service Node com disco persistente:
