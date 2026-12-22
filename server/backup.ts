@@ -277,10 +277,15 @@ export function startBackup(opts: { snapshotDb: () => Buffer; authDir: string })
   }
   console.log(`[backup] cópia automática para o Supabase Storage ativa (bucket "${cfg().bucket}")`);
   if (blocked) return;
+  // Garante cópia inicial mesmo quando o banco local já existia e não recebeu
+  // alterações desde a última inicialização.
+  dirty = true;
+  rev++;
   timer = setInterval(() => {
     tick++;
     if (dirty && !syncing && snapshotFn) void syncDbNow(snapshotFn);
-    if (tick % 4 === 0) void backupBaileysNow(authDirPath);
+    // Verifica a sessão a cada 15 s; só compacta/envia quando os arquivos mudam.
+    void backupBaileysNow(authDirPath);
   }, 15000);
   timer.unref?.();
 }
