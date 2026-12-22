@@ -55,6 +55,10 @@ if ($cloudflared) {
   $tunnelText = ((Get-Content $logOut,$logErr -ErrorAction SilentlyContinue) -join "`n")
   $publicUrl = [regex]::Match($tunnelText, "https://[a-z0-9-]+\.trycloudflare\.com").Value
   if ($publicUrl) {
+    $envText = Get-Content ".env" -Raw
+    if ($envText -match "(?m)^APP_URL=.*$") { $envText = [regex]::Replace($envText, "(?m)^APP_URL=.*$", "APP_URL=$publicUrl") }
+    else { $envText += "`r`nAPP_URL=$publicUrl`r`n" }
+    Set-Content ".env" $envText -Encoding utf8
     Write-Host "Painel público: $publicUrl" -ForegroundColor Green
   } else {
     Write-Warning "O túnel iniciou, mas a URL ainda não apareceu. Consulte os logs em $logOut e $logErr."
