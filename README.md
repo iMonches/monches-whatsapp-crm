@@ -193,9 +193,9 @@ O Render gratuito não tem disco fixo: a cada deploy, reinício ou após um per�
 
 O que o backup salva e restaura sozinho:
 
-- **Banco (`db/monches.db`):** cópia consistente gerada com `VACUUM INTO` e enviada a cada 15 segundos quando há alterações, e também no desligamento normal do servidor (deploy/reinício). Ao iniciar com o disco vazio, o banco é baixado antes de abrir o SQLite.
+- **Banco (`db/monches.db`):** cópia consistente gerada com `VACUUM INTO` e enviada logo após a inicialização e depois a cada 15 segundos quando há alterações, e também no desligamento normal do servidor (deploy/reinício). Ao iniciar com o disco vazio, o banco é baixado antes de abrir o SQLite.
 - **Arquivos enviados (`uploads/{empresa}/{arquivo}`):** todo arquivo salvo é enviado ao bucket e baixado sob demanda se não estiver no disco local.
-- **Sessões do WhatsApp (`baileys.tar.gz`):** pasta de credenciais do Baileys compactada e enviada a cada minuto quando muda, restaurada no início para não precisar ler o QR de novo.
+- **Sessões do WhatsApp (`baileys.tar.gz`):** pasta de credenciais do Baileys verificada a cada 15 segundos e enviada quando muda, restaurada no início para não precisar ler o QR de novo.
 - **Segurança:** se a restauração falhar (rede fora, chave errada), o servidor sobe com banco novo mas **pausa o envio** para não sobrescrever a cópia salva na nuvem. O estado aparece em `GET /api/health` (`backup`).
 
 Limites e avisos:
