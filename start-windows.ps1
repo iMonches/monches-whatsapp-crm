@@ -42,11 +42,9 @@ if (-not (Test-Path "node_modules")) {
   if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar dependências." }
 }
 
-if (-not (Test-Path "dist/index.html")) {
-  Write-Host "Compilando o painel..." -ForegroundColor Cyan
-  npm run build
-  if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o projeto." }
-}
+Write-Host "Compilando e validando o projeto..." -ForegroundColor Cyan
+npm run build
+if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o projeto." }
 
 $cloudflared = Get-Command cloudflared -ErrorAction SilentlyContinue
 if (-not $cloudflared) {
@@ -54,6 +52,8 @@ if (-not $cloudflared) {
   if ($winget) {
     Write-Host "Instalando Cloudflare Tunnel gratuito..." -ForegroundColor Cyan
     winget install --id Cloudflare.cloudflared --exact --silent --accept-package-agreements --accept-source-agreements
+    $wingetLinks = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"
+    if (Test-Path $wingetLinks) { $env:PATH = "$env:PATH;$wingetLinks" }
     $cloudflared = Get-Command cloudflared -ErrorAction SilentlyContinue
   }
 }
