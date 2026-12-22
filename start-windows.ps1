@@ -27,7 +27,10 @@ if ($envText -notmatch "(?m)^NODE_ENV=production\s*$") {
   Set-Content ".env" $envText -Encoding utf8
 }
 if ($envText -match "(?m)^APP_SECRET=\s*$" -or $envText -match "(?m)^APP_SECRET=troque-este") {
-  throw "Preencha APP_SECRET no arquivo .env com um segredo aleatório de pelo menos 32 caracteres."
+  $generatedSecret = (node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))").Trim()
+  $envText = [regex]::Replace($envText, "(?m)^APP_SECRET=.*$", "APP_SECRET=$generatedSecret")
+  Set-Content ".env" $envText -Encoding utf8
+  Write-Host "APP_SECRET forte gerado e salvo no .env." -ForegroundColor Green
 }
 if ($envText -notmatch "(?m)^SUPABASE_URL=.+$" -or $envText -notmatch "(?m)^SUPABASE_SERVICE_ROLE_KEY=.+$") {
   Write-Warning "Backup na nuvem não está configurado. O banco ficará somente neste computador até configurar as duas variáveis do Supabase."
